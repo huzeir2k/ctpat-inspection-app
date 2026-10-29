@@ -204,7 +204,7 @@ export default function SettingsView() {
       const stats = await ApiService.getRequestStats();
       Alert.alert(
         "Request Statistics",
-        `Total Requests: ${stats.total}\nSuccessful: ${stats.successful}\nFailed: ${stats.failed}\nAvg Duration: ${stats.avgDuration}ms`
+        `Total Requests: ${stats.totalRequests}\nLogged: ${stats.totalLogs}\nAvg Duration: ${stats.avgDuration}ms`
       );
     } catch (error) {
       Alert.alert("Error", "Failed to get request stats");

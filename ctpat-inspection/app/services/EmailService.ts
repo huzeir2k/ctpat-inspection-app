@@ -58,9 +58,9 @@ CTPAT Inspection and Signoff App`;
 
       console.log('Email result:', result.status);
       
-      if (result.status === MailComposer.SendStatus.Sent) {
+      if (result.status === MailComposer.MailComposerStatus.SENT) {
         Alert.alert('Success', 'Email sent successfully!');
-      } else if (result.status === MailComposer.SendStatus.Saved) {
+      } else if (result.status === MailComposer.MailComposerStatus.SAVED) {
         Alert.alert('Success', 'Email saved as draft');
       } else {
         Alert.alert('Info', 'Email composer closed');

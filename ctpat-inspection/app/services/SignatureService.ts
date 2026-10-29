@@ -134,12 +134,17 @@ class SignatureService {
 
             const signatureId = filename.replace('.png', '');
             const fileInfo = await FileSystem.getInfoAsync(filePath);
+            // The modification time only exists for a file that is there; fall back to "now" otherwise.
+            const savedAt =
+              fileInfo.exists && fileInfo.modificationTime
+                ? new Date(fileInfo.modificationTime * 1000).toISOString()
+                : new Date().toISOString();
 
             signatures.push({
               id: signatureId,
               base64Data,
               type: 'drawn',
-              savedAt: fileInfo.modificationTime ? new Date(fileInfo.modificationTime * 1000).toISOString() : new Date().toISOString(),
+              savedAt,
               name: `Signature - ${new Date().toLocaleString()}`,
             });
           } catch (e) {

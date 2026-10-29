@@ -1,0 +1,52 @@
+diff --git a/ctpat-inspection/app/services/EmailService.ts b/ctpat-inspection/app/services/EmailService.ts
+index 25d29c2..56a9bf7 100644
+--- a/ctpat-inspection/app/services/EmailService.ts
++++ b/ctpat-inspection/app/services/EmailService.ts
+@@ -58,9 +58,9 @@ CTPAT Inspection and Signoff App`;
+ 
+       console.log('Email result:', result.status);
+       
+-      if (result.status === MailComposer.SendStatus.Sent) {
++      if (result.status === MailComposer.MailComposerStatus.SENT) {
+         Alert.alert('Success', 'Email sent successfully!');
+-      } else if (result.status === MailComposer.SendStatus.Saved) {
++      } else if (result.status === MailComposer.MailComposerStatus.SAVED) {
+         Alert.alert('Success', 'Email saved as draft');
+       } else {
+         Alert.alert('Info', 'Email composer closed');
+diff --git a/ctpat-inspection/app/services/SignatureService.ts b/ctpat-inspection/app/services/SignatureService.ts
+index 2f4875e..1f1064e 100644
+--- a/ctpat-inspection/app/services/SignatureService.ts
++++ b/ctpat-inspection/app/services/SignatureService.ts
+@@ -134,12 +134,17 @@ class SignatureService {
+ 
+             const signatureId = filename.replace('.png', '');
+             const fileInfo = await FileSystem.getInfoAsync(filePath);
++            // The modification time only exists for a file that is there; fall back to "now" otherwise.
++            const savedAt =
++              fileInfo.exists && fileInfo.modificationTime
++                ? new Date(fileInfo.modificationTime * 1000).toISOString()
++                : new Date().toISOString();
+ 
+             signatures.push({
+               id: signatureId,
+               base64Data,
+               type: 'drawn',
+-              savedAt: fileInfo.modificationTime ? new Date(fileInfo.modificationTime * 1000).toISOString() : new Date().toISOString(),
++              savedAt,
+               name: `Signature - ${new Date().toLocaleString()}`,
+             });
+           } catch (e) {
+diff --git a/ctpat-inspection/app/views/SettingsView.tsx b/ctpat-inspection/app/views/SettingsView.tsx
+index f5d8a83..4ee625b 100644
+--- a/ctpat-inspection/app/views/SettingsView.tsx
++++ b/ctpat-inspection/app/views/SettingsView.tsx
+@@ -204,7 +204,7 @@ export default function SettingsView() {
+       const stats = await ApiService.getRequestStats();
+       Alert.alert(
+         "Request Statistics",
+-        `Total Requests: ${stats.total}\nSuccessful: ${stats.successful}\nFailed: ${stats.failed}\nAvg Duration: ${stats.avgDuration}ms`
++        `Total Requests: ${stats.totalRequests}\nLogged: ${stats.totalLogs}\nAvg Duration: ${stats.avgDuration}ms`
+       );
+     } catch (error) {
+       Alert.alert("Error", "Failed to get request stats");
