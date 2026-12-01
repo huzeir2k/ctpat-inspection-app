@@ -4,36 +4,40 @@ A comprehensive mobile application for conducting and managing CTPAT (Customs-Tr
 
 ## Overview
 
-The CTPAT Inspection App streamlines the inspection workflow with a modern, user-friendly mobile interface coupled with a robust backend API. The application supports offline functionality, secure data handling, and seamless synchronization with cloud-based systems.
+The CTPAT Inspection App streamlines the inspection workflow with a modern, user-friendly mobile interface coupled with a robust backend API. The application supports secure data handling and synchronization with cloud-based systems.
 
 ## Project Structure
 
 ```
 ctpat-inspection/          # React Native mobile application
-├── app/                   # Expo Router-based navigation and views
-├── services/              # Core business logic (API, Auth, Email, PDF)
-├── components/            # Reusable UI components
-├── models/                # Data models and type definitions
-├── nodejs/                # Embedded Node.js backend for offline support
+├── app/                   # Expo Router screens
+│   ├── views/             # Screen implementations
+│   ├── services/          # Client logic (API, Auth, Email, PDF, Signatures)
+│   ├── components/        # Reusable UI components
+│   └── models/            # Data models and type definitions
 └── assets/                # Images and resources
 
-ctpat-backend/             # Express.js REST API server
-├── src/
-│   ├── routes/            # API endpoints
-│   ├── services/          # Business logic (Email, PDF processing)
-│   ├── models/            # Database schemas
-│   ├── middleware/        # Auth, CORS, rate limiting
-│   ├── config/            # Database and service configuration
-│   └── utils/             # Validators and helpers
-└── nodejs/                # Embedded server variant
+ctpat-backend/             # Express.js REST API server (deployed on Render)
+└── src/
+    ├── routes/            # API endpoints
+    ├── services/          # Business logic (Email, PDF processing, Storage)
+    ├── forms/             # Inspection form definitions and PDF layout
+    ├── models/            # Database schemas
+    ├── middleware/        # Auth, CORS, rate limiting
+    ├── validators/        # Request validation
+    ├── config/            # Database and service configuration
+    └── utils/             # Helpers
+
+e2e/                       # Browser end-to-end tests
 ```
+
+The mobile app talks to `ctpat-backend` over HTTP; set its address with `EXPO_PUBLIC_API_URL`.
 
 ## Key Features
 
 ### Mobile Application (React Native)
 - **Inspection Management**: Create, update, and track inspection records
 - **Digital Signatures**: Capture and store digital signatures with timestamp verification
-- **Offline Support**: Full offline capability with local data storage and sync-on-reconnect
 - **PDF Generation**: Generate inspection reports with embedded signatures and data
 - **Secure Authentication**: JWT-based authentication with secure credential storage
 - **Email Integration**: Queue and send inspection reports via email
@@ -140,8 +144,6 @@ For the mobile app, create `expo-env.d.ts` with necessary API endpoints and conf
 - `POST /api/reports/email` - Email inspection report
 - `GET /api/reports/:id` - Download report
 
-Additional endpoints available for email queue management, PDF operations, and credential management.
-
 ## Security Features
 
 - **JWT Authentication**: Stateless token-based security
@@ -151,14 +153,6 @@ Additional endpoints available for email queue management, PDF operations, and c
 - **CORS Protection**: Restricted cross-origin access
 - **Input Validation**: Joi-based schema validation
 - **Error Handling**: Safe error messages without exposing internals
-
-## Offline Functionality
-
-The app includes an embedded Node.js backend (`ctpat-inspection/nodejs/`) that enables:
-- Local inspection creation and editing
-- Signature capture and storage
-- PDF generation
-- Automatic synchronization when connectivity is restored
 
 ## Development Guidelines
 
