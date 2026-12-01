@@ -375,6 +375,37 @@ const settingsScenario = async (browser, servers) => {
   await context.close();
 };
 
+/**
+ * The connection message tells "no internet" apart from "the server is not answering", and
+ * a blocked /health (ad blockers) no longer makes the app think it is offline.
+ */
+const connectionStatusScenario = async (browser, servers) => {
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  await context.addInitScript(sessionScript(servers.accessToken));
+  const page = await context.newPage();
+  const status = page.getByTestId('connection-status');
+  // Like an ad blocker: anything with "health" in the address is blocked.
+  await page.route('**/*health*', (route) => route.abort('blockedbyclient'));
+
+  await page.goto(APP);
+  await status.getByText('Online', { exact: true }).waitFor();
+
+  await context.setOffline(true);
+  await status.getByText('No internet connection').waitFor();
+  await context.setOffline(false);
+  await status.getByText('Online', { exact: true }).waitFor();
+
+  await page.route('**/api/status', (route) => route.abort('connectionrefused'));
+  await page.goto(`${APP}/settings`);
+  await status.getByText("Can't reach the server right now").waitFor();
+  await page.screenshot({ path: path.join(SCREENSHOTS, 'settings-server-unreachable.png') });
+  await page.unroute('**/api/status');
+  await page.getByText('Check Connection', { exact: true }).click();
+  await status.getByText('Online', { exact: true }).waitFor();
+  console.log('ok  connection status: online, no internet and server unreachable told apart; a blocked /health is ignored');
+  await context.close();
+};
+
 // ---------------------------------------------------------------------------
 
 const run = async () => {
@@ -441,6 +472,7 @@ const run = async () => {
     await offlineScenario(page, servers);
     await expiredOfflineScenario(browser, servers);
     await settingsScenario(browser, servers);
+    await connectionStatusScenario(browser, servers);
 
     await responsiveScenarios(browser, servers.accessToken);
     await linkScenarios(browser, servers);

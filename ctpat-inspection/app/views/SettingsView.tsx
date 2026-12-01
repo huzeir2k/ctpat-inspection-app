@@ -7,6 +7,8 @@ import SettingsService, { AppSettings, DEFAULT_SETTINGS } from "../services/Sett
 import AppHeader from "../components/AppHeader";
 import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING } from "../models/theme";
 import AppButton from "../components/AppButton";
+import ConnectionStatusBox from "../components/ConnectionStatusBox";
+import useConnectionStatus from "../components/useConnectionStatus";
 import Icon, { IconName } from "../components/Icon";
 import KeyboardAwareScrollView from "../components/KeyboardAwareScrollView";
 import ApiService from "../services/ApiService";
@@ -19,7 +21,7 @@ export default function SettingsView() {
   const [isSaving, setIsSaving] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [backendStatus, setBackendStatus] = useState<'healthy' | 'offline'>('offline');
+  const { status: connection, recheck: checkBackendStatus } = useConnectionStatus();
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   // Load settings from AsyncStorage on mount
@@ -27,7 +29,6 @@ export default function SettingsView() {
     React.useCallback(() => {
       loadSettings();
       loadAuthInfo();
-      checkBackendStatus();
     }, [])
   );
 
@@ -55,15 +56,6 @@ export default function SettingsView() {
         },
       },
     ]);
-  };
-
-  const checkBackendStatus = async () => {
-    try {
-      const isHealthy = await ApiService.healthCheck();
-      setBackendStatus(isHealthy ? 'healthy' : 'offline');
-    } catch (error) {
-      setBackendStatus('offline');
-    }
   };
 
   const saveSettings = async () => {
@@ -218,7 +210,6 @@ export default function SettingsView() {
     </View>
   );
 
-  const isOnline = backendStatus === "healthy";
 
   return (
     <View style={styles.container}>
@@ -240,18 +231,8 @@ export default function SettingsView() {
         {/* Connection */}
         <View style={styles.section}>
           <SectionTitle icon="wifi" title="Connection" />
-          <View style={[styles.statusBox, isOnline ? styles.statusOnline : styles.statusOffline]}>
-            <Icon name={isOnline ? "check-circle" : "wifi-off"} size={30} color={isOnline ? COLORS.success : COLORS.warningText} />
-            <View style={styles.statusInfo}>
-              <Text style={[styles.statusText, { color: isOnline ? COLORS.success : COLORS.warningText }]}>
-                {isOnline ? "Connected" : "Offline"}
-              </Text>
-              <Text style={styles.statusSubtext}>
-                {isOnline ? "Inspections are sent right away." : "Inspections are saved on this phone and sent later."}
-              </Text>
-            </View>
-          </View>
-          <AppButton title="Check Connection" icon="refresh" variant="secondary" onPress={checkBackendStatus} />
+          <ConnectionStatusBox status={connection} />
+          <AppButton title="Check Connection" icon="refresh" variant="secondary" onPress={checkBackendStatus} disabled={connection === "checking"} />
         </View>
 
         {/* Inspector Information */}
@@ -460,19 +441,6 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: -6,
   },
-  statusBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderRadius: RADIUS,
-    borderWidth: 2,
-    padding: SPACING.md,
-  },
-  statusOnline: { backgroundColor: COLORS.successSoft, borderColor: COLORS.success },
-  statusOffline: { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBorder },
-  statusInfo: { flex: 1 },
-  statusText: { fontSize: FONT.body + 1, fontWeight: "800" },
-  statusSubtext: { fontSize: FONT.small, color: COLORS.text, marginTop: 2 },
   formGroup: { gap: 8 },
   input: {
     minHeight: INPUT_HEIGHT,

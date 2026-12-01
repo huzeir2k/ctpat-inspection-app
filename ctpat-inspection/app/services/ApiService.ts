@@ -294,16 +294,22 @@ class ApiService {
   /**
    * Health check
    */
-  async healthCheck(): Promise<boolean> {
+  /**
+   * Whether the server answers. Uses /api/status, not /health: ad blockers often block
+   * addresses containing "health". Gives up after `timeoutMs` (a sleeping Render server can
+   * take most of a minute to wake up).
+   */
+  async healthCheck(timeoutMs = 15000): Promise<boolean> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`${this.baseUrl}/health`, {
-        method: 'GET',
-        timeout: 5000,
-      } as any);
+      const response = await fetch(`${this.baseUrl}/api/status`, { method: 'GET', signal: controller.signal });
       return response.ok;
     } catch (error) {
-      console.error('Health check failed:', error);
+      console.warn('Server not reachable:', error instanceof Error ? error.message : error);
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

@@ -36,9 +36,11 @@ const createApp = ({
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 300 }));
 
-  app.get('/health', (req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
-  });
+  // /health is for Render's own checks. The app asks /api/status instead: ad blockers often
+  // block addresses containing "health", which made the app wrongly report it was offline.
+  const status = (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  app.get('/health', status);
+  app.get('/api/status', status);
 
   // Everything under /api needs a valid Supabase-issued access token.
   app.use('/api', authMiddleware);

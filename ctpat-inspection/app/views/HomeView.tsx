@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import AppButton from "../components/AppButton";
 import Icon from "../components/Icon";
@@ -9,6 +9,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ScreenScroll from "../components/ScreenScroll";
 import Text from "../components/AppText";
 import useOutbox from "../components/useOutbox";
+import ConnectionStatusBox from "../components/ConnectionStatusBox";
+import useConnectionStatus from "../components/useConnectionStatus";
 import ApiService from "../services/ApiService";
 import StorageService from "../services/StorageService";
 
@@ -20,8 +22,8 @@ export default function HomeView() {
     thisMonth: 0,
     thisWeek: 0,
   });
-  const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking');
   const outbox = useOutbox();
+  const { status: connection } = useConnectionStatus();
 
   useFocusEffect(
     React.useCallback(() => {
@@ -29,10 +31,15 @@ export default function HomeView() {
     }, [])
   );
 
+  // Once the server answers, show its numbers instead of this device's.
+  useEffect(() => {
+    if (connection === "online") loadStats();
+  }, [connection]);
+
+  // The connection status is checked separately (useConnectionStatus): failing to load the
+  // numbers says nothing about whether the device is online.
   const loadStats = async () => {
     try {
-      setBackendStatus('checking');
-      
       // Try backend first
       if (ApiService.isAuthenticated()) {
         try {
@@ -43,7 +50,6 @@ export default function HomeView() {
               thisMonth: response.data.thisMonth,
               thisWeek: response.data.thisWeek,
             });
-            setBackendStatus('connected');
             console.log('✓ Loaded statistics from backend');
             return;
           }
@@ -53,26 +59,14 @@ export default function HomeView() {
       }
 
       // Fallback to local storage
-      setBackendStatus('offline');
       const localStats = await StorageService.getInspectionStats();
       setStats(localStats);
       console.log('✓ Loaded statistics from local storage');
     } catch (error) {
       console.error('Error loading stats:', error);
-      setBackendStatus('offline');
     }
   };
 
-  const status = {
-    connected: { icon: 'wifi' as const, color: COLORS.success, background: COLORS.successSoft, text: 'Online' },
-    offline: {
-      icon: 'wifi-off' as const,
-      color: COLORS.warningText,
-      background: COLORS.warningSoft,
-      text: 'Offline: inspections are saved on this phone',
-    },
-    checking: { icon: 'wifi-sync' as const, color: COLORS.textMuted, background: COLORS.surface, text: 'Checking connection…' },
-  }[backendStatus];
 
   const needsAttention = outbox.some((item) => item.status === "needs_attention");
   const plural = outbox.length === 1 ? "" : "s";
@@ -89,10 +83,7 @@ export default function HomeView() {
             <Text style={styles.title} accessibilityRole="header">CTPAT Inspection</Text>
             <Text style={styles.subtitle}>Inspection and sign-off</Text>
 
-            <View style={[styles.status, { backgroundColor: status.background, borderColor: status.color }]} accessibilityLiveRegion="polite">
-              <Icon name={status.icon} size={26} color={status.color} />
-              <Text style={[styles.statusText, { color: status.color }]}>{status.text}</Text>
-            </View>
+            <ConnectionStatusBox status={connection} />
 
             {outbox.length > 0 && (
               <TouchableOpacity
@@ -168,17 +159,6 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   subtitle: { fontSize: FONT.body, color: COLORS.textMuted, textAlign: "center", marginTop: -6 },
-  status: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderWidth: 2,
-    borderRadius: RADIUS,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    marginTop: SPACING.sm,
-  },
-  statusText: { flexShrink: 1, fontSize: FONT.body, fontWeight: "700" },
   outboxBanner: {
     alignSelf: "stretch",
     flexDirection: "row",

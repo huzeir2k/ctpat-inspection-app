@@ -46,6 +46,7 @@ test('API', async (t) => {
 
   await t.test('health is public; /api requires a valid token', async () => {
     assert.equal((await call('GET', '/health')).status, 200);
+    assert.equal((await call('GET', '/api/status')).status, 200, 'the status check the app uses needs no sign-in');
     assert.equal((await call('GET', '/api/inspections')).status, 401);
     assert.equal((await call('GET', '/api/inspections', { token: 'garbage' })).status, 401);
     const forged = jwt.sign({ sub: 'x' }, 'another-secret-another-secret-123456', { algorithm: 'HS256' });
