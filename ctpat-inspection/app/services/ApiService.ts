@@ -239,6 +239,14 @@ class ApiService {
   }
 
   /**
+   * Report that the signed-in user just changed their password. The server emails the user
+   * and the administrator. (Supabase changes the password; the server never sees it.)
+   */
+  async notifyPasswordChanged(): Promise<ApiResponse<any>> {
+    return this.request('POST', '/api/account/password-changed');
+  }
+
+  /**
    * Get inspection statistics
    */
   async getStatistics(): Promise<ApiResponse<any>> {

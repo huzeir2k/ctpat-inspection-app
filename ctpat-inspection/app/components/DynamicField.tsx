@@ -30,6 +30,7 @@ export default function DynamicField({ field, value, onChange }: DynamicFieldPro
             accessibilityRole="switch"
             accessibilityLabel={field.label}
             accessibilityState={{ checked: isOn }}
+            aria-checked={isOn}
           >
             <Icon name={isOn ? 'check-circle' : 'circle-outline'} size={26} color={isOn ? '#fff' : COLORS.textMuted} />
             <Text chrome style={[styles.toggleText, isOn && styles.toggleTextOn]}>{isOn ? 'Yes' : 'No'}</Text>
@@ -148,11 +149,13 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
     borderRadius: RADIUS,
     paddingVertical: 10,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
+    // A long option ("N/A – Domestic Transport Only") wraps instead of running off a narrow screen.
+    maxWidth: '100%',
     backgroundColor: COLORS.surface,
   },
   choiceSelected: { backgroundColor: COLORS.primary },
-  choiceText: { fontSize: FONT.body, color: COLORS.primary, fontWeight: '700' },
+  choiceText: { fontSize: FONT.body, color: COLORS.primary, fontWeight: '700', flexShrink: 1 },
   choiceTextSelected: { color: '#fff' },
   signedBox: {
     backgroundColor: COLORS.successSoft,

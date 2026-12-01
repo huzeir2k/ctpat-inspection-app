@@ -24,6 +24,7 @@ export default function ChecklistSection({ items, checked, onToggle }: Checklist
             onPress={() => onToggle(item.id)}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: isChecked }}
+            aria-checked={isChecked}
           >
             <View style={[styles.box, isChecked && styles.boxChecked]}>
               {isChecked && <Icon name="check-bold" size={28} color="#fff" />}

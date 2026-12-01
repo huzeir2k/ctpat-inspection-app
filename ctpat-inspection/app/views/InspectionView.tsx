@@ -261,6 +261,7 @@ export default function InspectionView() {
           accessibilityRole="tab"
           accessibilityLabel={label}
           accessibilityState={{ selected: isActive }}
+          aria-selected={isActive}
         >
           <Icon name={icon} size={26} color={isActive ? COLORS.primary : COLORS.textMuted} />
           <Text chrome style={[styles.tabText, isActive && styles.activeTabText]}>

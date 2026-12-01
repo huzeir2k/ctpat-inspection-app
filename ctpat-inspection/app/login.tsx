@@ -28,6 +28,9 @@ export default function LoginScreen() {
     if (confirmed) showInfo('Email confirmed. Sign in with your email and password.');
   }, [confirmed, showInfo]);
 
+  // An expired or already-used link from a Supabase email.
+  useEffect(() => SupabaseAuthService.onLinkError(showError), [showError]);
+
   const handleSignIn = () => {
     if (!email.trim() || !password) {
       showError('Enter your email and password.');

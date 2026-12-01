@@ -17,6 +17,7 @@ const { WEB_PORT, USER_ID, TEST_LOGIN } = require('./config');
 const { startServers } = require('./server');
 const { accountScenarios } = require('./accountScenarios');
 const { responsiveScenarios } = require('./responsiveScenarios');
+const { linkScenarios } = require('./linkScenarios');
 const { sessionScript } = require('./session');
 
 const backend = path.resolve(__dirname, '../ctpat-backend');
@@ -332,6 +333,7 @@ const run = async () => {
     await offlineScenario(page, servers);
 
     await responsiveScenarios(browser, servers.accessToken);
+    await linkScenarios(browser, servers);
   } catch (error) {
     failed = true;
     console.error('FAILED:', error.message);

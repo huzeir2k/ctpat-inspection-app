@@ -177,7 +177,7 @@ const resizeKeepsDraft = async (browser, accessToken) => {
   await wideInput.waitFor();
   assert.equal(await wideInput.inputValue(), 'FB-RESIZE-1', 'typed text survives unfolding');
   // A ticked item shows a check mark.
-  assert.match(await visible(page.getByRole('checkbox')).first().innerText(), /✓/, 'ticked items survive unfolding');
+  assert.equal(await visible(page.getByRole('checkbox')).first().getAttribute('aria-checked'), 'true', 'ticked items survive unfolding');
   assert.equal(await visible(page.getByRole('tab')).count(), 0);
 
   // Fold again.

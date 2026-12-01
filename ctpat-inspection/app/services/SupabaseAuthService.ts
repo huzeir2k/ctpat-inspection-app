@@ -14,7 +14,10 @@ import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
-import { OAuthRedirectError, parseAuthRedirect } from '../models/authRedirect';
+import { describeLinkError, linkNeedsNewPassword, OAuthRedirectError, parseAuthRedirect } from '../models/authRedirect';
+import ApiService from './ApiService';
+
+const MUST_CHOOSE_PASSWORD_KEY = 'ctpat_must_choose_password';
 
 // Lets the sign-in browser window hand its result back to the app (needed on web; harmless on phones).
 WebBrowser.maybeCompleteAuthSession();
@@ -114,8 +117,16 @@ class SupabaseAuthService {
   // treat that as a finished sign-in: after a reset it waits for the new password to be saved,
   // and after confirming a new account the user signs in themselves.
   private isHoldingSessionEvents = false;
+  // "Continue with Google" handles its own return address; email-link handling stays out of it.
+  private isOAuthInProgress = false;
+  private mustChoosePassword = false;
+  private passwordFlagListeners = new Set<(value: boolean) => void>();
+  private linkError: string | null = null;
+  private linkErrorListeners = new Set<(message: string) => void>();
 
   async signInWithPassword(email: string, password: string): Promise<Session> {
+    // Signing in with a password proves the user has one; forget any unfinished recovery.
+    await this.setMustChoosePassword(false);
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error || !data.session) {
       throw error || new Error('Sign-in did not return a session');
@@ -169,7 +180,13 @@ class SupabaseAuthService {
     });
     if (error || !data.url) throw error ?? new OAuthRedirectError('No sign-in address was returned');
 
-    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    this.isOAuthInProgress = true;
+    let result: WebBrowser.WebBrowserAuthSessionResult;
+    try {
+      result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    } finally {
+      this.isOAuthInProgress = false;
+    }
     if (result.type !== 'success') return;
 
     const { accessToken, refreshToken, error: problem } = parseAuthRedirect(result.url);
@@ -211,10 +228,128 @@ class SupabaseAuthService {
       this.isHoldingSessionEvents = false;
       this.notify(await this.getSession());
     }
+    await this.reportPasswordChange();
   }
 
   async signOut(): Promise<void> {
+    await this.setMustChoosePassword(false);
     await supabase.auth.signOut();
+  }
+
+  /**
+   * Handles an address the app was opened with. Only Supabase email links are handled here
+   * (password recovery, magic link, invitation): they carry a `type`, or an error from
+   * Supabase. Anything else, including Google's return, is left alone.
+   *
+   * Recovery and invitation links sign the user in and then require a new password before
+   * the app can be used (see mustChoosePassword). Magic links simply sign the user in.
+   * Throws a readable error for an expired, used or broken link.
+   * @returns whether the address was an email link
+   */
+  async handleEmailLink(url: string): Promise<boolean> {
+    // During "Continue with Google", the return address is handled by signInWithGoogle.
+    if (this.isOAuthInProgress) return false;
+
+    const link = parseAuthRedirect(url);
+    if (!link.type && !link.errorCode) return false;
+    if (link.error || link.errorCode) throw new OAuthRedirectError(describeLinkError(link));
+    if (!link.accessToken || !link.refreshToken) throw new OAuthRedirectError('The link could not be used. Please try again.');
+
+    // Set before signing in, so the app opens on the new-password screen, never on home.
+    const needsPassword = linkNeedsNewPassword(link.type);
+    await this.setMustChoosePassword(needsPassword);
+
+    const { error } = await supabase.auth.setSession({ access_token: link.accessToken, refresh_token: link.refreshToken });
+    if (error) {
+      if (needsPassword) await this.setMustChoosePassword(false);
+      throw error;
+    }
+    return true;
+  }
+
+  /** A problem with an email link, for the sign-in screen to show. */
+  reportLinkError(message: string): void {
+    this.linkError = message;
+    this.linkErrorListeners.forEach((listener) => listener(message));
+  }
+
+  /**
+   * Shows the latest link problem to `listener` (now, if there is one, and when one happens).
+   * Each problem is shown once. Returns an unsubscribe function.
+   */
+  onLinkError(listener: (message: string) => void): () => void {
+    if (this.linkError) {
+      listener(this.linkError);
+      this.linkError = null;
+    }
+    const deliver = (message: string) => {
+      listener(message);
+      this.linkError = null;
+    };
+    this.linkErrorListeners.add(deliver);
+    return () => {
+      this.linkErrorListeners.delete(deliver);
+    };
+  }
+
+  /** True after a recovery or invitation link, until a new password has been saved. */
+  getMustChoosePassword(): boolean {
+    return this.mustChoosePassword;
+  }
+
+  /** Reads the saved flag, so closing the app on the new-password screen does not skip it. */
+  async loadMustChoosePassword(): Promise<boolean> {
+    try {
+      this.mustChoosePassword = (await AsyncStorage.getItem(MUST_CHOOSE_PASSWORD_KEY)) === 'true';
+    } catch {
+      this.mustChoosePassword = false;
+    }
+    return this.mustChoosePassword;
+  }
+
+  onMustChoosePasswordChange(listener: (value: boolean) => void): () => void {
+    this.passwordFlagListeners.add(listener);
+    return () => {
+      this.passwordFlagListeners.delete(listener);
+    };
+  }
+
+  private async setMustChoosePassword(value: boolean): Promise<void> {
+    this.mustChoosePassword = value;
+    this.passwordFlagListeners.forEach((listener) => listener(value));
+    try {
+      if (value) await AsyncStorage.setItem(MUST_CHOOSE_PASSWORD_KEY, 'true');
+      else await AsyncStorage.removeItem(MUST_CHOOSE_PASSWORD_KEY);
+    } catch (error) {
+      console.warn('Could not save the new-password flag:', error);
+    }
+  }
+
+  /**
+   * Saves a new password for the signed-in user (after a recovery or invitation link), then
+   * lets the user and the administrator know.
+   */
+  async updatePassword(newPassword: string): Promise<void> {
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    await this.setMustChoosePassword(false);
+    await this.reportPasswordChange();
+  }
+
+  /**
+   * Asks the backend to email the user and the administrator that the password changed.
+   * Best effort: the password is already changed, so a failure here is only logged.
+   */
+  private async reportPasswordChange(): Promise<void> {
+    try {
+      const session = await this.getSession();
+      if (!session) return;
+      ApiService.setToken(session.access_token);
+      const response = await ApiService.notifyPasswordChanged();
+      if (!response.success) console.warn('Password change notice not sent:', response.error.message);
+    } catch (error) {
+      console.warn('Password change notice not sent:', error);
+    }
   }
 
   async getSession(): Promise<Session | null> {

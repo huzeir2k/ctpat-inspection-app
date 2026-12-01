@@ -10,11 +10,22 @@ const { errorHandler } = require('./middleware/errorHandler');
 const { authMiddleware } = require('./middleware/auth');
 const { createRateLimiter } = require('./middleware/rateLimit');
 const { createInspectionRouter } = require('./routes/inspections');
+const { createAccountRouter } = require('./routes/account');
+const EmailService = require('./services/EmailService');
 
 // Two signature images (<= 600 KB of base64 each) plus form answers fit comfortably.
 const JSON_BODY_LIMIT = '2mb';
 
-const createApp = ({ inspectionService }) => {
+/**
+ * @param {object} deps
+ * @param {object} deps.inspectionService
+ * @param {object} [deps.account] who sends account notices; defaults to the real mailer and
+ *   the ADMIN_NOTIFY_EMAIL environment variable.
+ */
+const createApp = ({
+  inspectionService,
+  account = { emailer: EmailService, adminEmail: process.env.ADMIN_NOTIFY_EMAIL },
+}) => {
   const app = express();
 
   // Behind a reverse proxy (e.g. Render) req.ip would otherwise be the proxy's address.
@@ -32,6 +43,7 @@ const createApp = ({ inspectionService }) => {
   // Everything under /api needs a valid Supabase-issued access token.
   app.use('/api', authMiddleware);
   app.use('/api/inspections', createInspectionRouter(inspectionService));
+  app.use('/api/account', createAccountRouter(account));
 
   app.use((req, res) => {
     res.status(404).json({

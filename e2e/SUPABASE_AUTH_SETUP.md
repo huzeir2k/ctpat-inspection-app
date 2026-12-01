@@ -25,10 +25,12 @@ call Supabase directly and skip the app.
   no option for "capital + number + symbol" alone, so a lowercase letter is required as
   well, and the app's checklist shows it.
 
-## 3. Email templates: send a code, not a link (required)
+## 3. Email templates (required)
 
-The app asks the user to type a code, so both templates must contain `{{ .Token }}`.
-The default templates contain only a link, which the app cannot use.
+The app's sign-up and "Forgot password?" screens ask the user to type a code, so these two
+templates must contain `{{ .Token }}`. The default templates contain only a link, which
+those screens cannot use. (The reset email also carries a link, for the dashboard's
+"Send password recovery" button: see section 3a.)
 
 Authentication > Email Templates:
 
@@ -43,11 +45,17 @@ and password you chose:</p>
 <p>The code expires soon. If you did not create an account, ignore this email.</p>
 ```
 
-**Reset password** - subject: `Your CTPAT Inspection password reset code`
+**Reset password** - subject: `Reset your CTPAT Inspection password`
+
+This one email serves both the app's "Forgot password?" screen (which asks for the code)
+and the dashboard's **Send password recovery** button (where the user taps the link), so it
+contains both. The link only works once section 3a is done.
 
 ```html
 <h2>Reset your password</h2>
-<p>Enter this code in the app to choose a new password:</p>
+<p>On your phone, tap the button to open the app and choose a new password:</p>
+<p><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 24px;background:#0B5CD5;color:#ffffff;border-radius:10px;font-size:18px;font-weight:bold;text-decoration:none;">Choose a new password</a></p>
+<p>If the app asked you for a code instead, enter this one:</p>
 <p style="font-size: 28px; letter-spacing: 6px;"><strong>{{ .Token }}</strong></p>
 <p>If you did not ask for this, ignore this email. Your password has not changed.</p>
 ```
@@ -61,6 +69,77 @@ Providers > Email ("Email OTP Length", "Email OTP Expiration"). The app expects 
 length in `VERIFICATION_CODE_LENGTH` in `app/models/accountFields.ts`; change both
 together. A shorter lifetime (10 to 15 minutes) is safer than the default hour.
 
+
+## 3a. Links in emails: password recovery, magic link, invitation (required for those buttons)
+
+Authentication > Users > (a user) > **Send password recovery**, **Send magic link** and
+**Send invitation** email the user a link. Supabase sends every such link to the project's
+**Site URL**, which starts as `http://localhost:3000`. That is why those links opened
+localhost. The dashboard buttons cannot choose a different address, so the Site URL itself
+must point at the app.
+
+Authentication > URL Configuration:
+
+- **Site URL**: `ctpatinspection://auth-callback`
+- **Redirect URLs**: make sure `ctpatinspection://auth-callback` is in the list (section 3b
+  adds it too).
+
+What each link then does in the app:
+
+| Dashboard button | Template | In the app |
+| --- | --- | --- |
+| Send password recovery | Reset password | Signs the user in and opens **Choose a new password**. The rest of the app stays closed until a new password is saved, even if the app is closed and reopened. Saving it emails the user and the administrator (section 3c). |
+| Send magic link | Magic Link | Signs the user straight in. No password is asked or changed. |
+| Send invitation | Invite user | Like recovery: the new user chooses their password first. |
+
+An expired or already used link shows "This link has expired or was already used" with a
+button back to the sign-in screen. Links expire after the "Email OTP Expiration" time
+(section 3) and work once.
+
+**Magic Link** template - subject: `Your CTPAT Inspection sign-in link`
+
+```html
+<h2>Sign in to CTPAT Inspection</h2>
+<p>On your phone, tap the button to sign in. No password needed.</p>
+<p><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 24px;background:#0B5CD5;color:#ffffff;border-radius:10px;font-size:18px;font-weight:bold;text-decoration:none;">Sign in</a></p>
+<p>The link works once and expires soon. If you did not ask for this, ignore this email.</p>
+```
+
+**Invite user** template - subject: `You are invited to CTPAT Inspection`
+
+```html
+<h2>You are invited to CTPAT Inspection</h2>
+<p>Install the app, then on your phone tap the button to set your password:</p>
+<p><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 24px;background:#0B5CD5;color:#ffffff;border-radius:10px;font-size:18px;font-weight:bold;text-decoration:none;">Set my password</a></p>
+```
+
+Things to know:
+
+- **Open the email on the phone that has the app.** On a computer the link cannot open the
+  app. For a password reset, the code in the same email works with the app's "Forgot
+  password?" screen instead.
+- The link needs an app build made after this change (it is what reads the link). The
+  `ctpatinspection` scheme is already in `app.json`, so no native change is needed.
+- Some mail apps show a "Open with CTPAT Inspection?" prompt the first time; that is the
+  phone asking permission to leave the browser.
+- If the dashboard refuses `ctpatinspection://auth-callback` as the Site URL, keep the Site
+  URL as it is and write the link in each template by hand instead of `{{ .ConfirmationURL }}`
+  (replace `<project-ref>`, and use `type=magiclink` / `type=invite` in the other templates):
+  `https://<project-ref>.supabase.co/auth/v1/verify?token={{ .TokenHash }}&type=recovery&redirect_to=ctpatinspection://auth-callback`
+
+## 3c. "Password changed" emails
+
+Whenever a user saves a new password (from a recovery link, an invitation, or the app's
+"Forgot password?" code), the app asks the backend to email:
+
+- **the user**: a security notice ("If you did not do this, reset your password").
+- **the administrator**: "The user ... changed their password", sent to the address in the
+  backend's `ADMIN_NOTIFY_EMAIL` environment variable. Set it on Render (Environment tab).
+  Leave it empty to notify only the user.
+
+These emails go through the backend's own mail settings (`EMAIL_PROVIDER`, `SMTP_*`), not
+through Supabase. The notice is best effort: if the mail fails, the password is still
+changed.
 
 ## 3b. Google sign-in (switched off until you set it up)
 
@@ -144,6 +223,11 @@ that metadata, so treat it as a label and never as proof of identity or permissi
 4. Use "Forgot password?" with the same address and set a new password.
 5. Try an address that has no account: the app must show the same screens, and no
    email arrives.
-6. Tap "Continue with Google" on a phone with a build that has the app's `ctpatinspection`
+6. In the dashboard, Authentication > Users > your user > **Send password recovery**. Open
+   the email on the phone, tap the button: the app opens on "Choose a new password". Save
+   one; you and `ADMIN_NOTIFY_EMAIL` each get a "password changed" email.
+7. **Send magic link** to the same user and tap it on the phone: you land on the home screen.
+8. Tap the same magic link again: the app says it has expired or was already used.
+9. Tap "Continue with Google" on a phone with a build that has the app's `ctpatinspection`
    link scheme (an EAS build, not the browser): choose an account and confirm you land on
    the home screen. Closing Google's window must return to the sign-in screen quietly.

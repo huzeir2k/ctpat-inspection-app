@@ -60,7 +60,13 @@ const startServers = async () => {
     logger: { error() {} },
   });
 
-  const api = createApp({ inspectionService: service }).listen(API_PORT, '127.0.0.1');
+  // "Password changed" notices the backend would email, recorded instead of sent.
+  const notices = [];
+  const account = {
+    emailer: { sendPasswordChangedNotice: async (notice) => (notices.push(notice), { recipients: [notice.userEmail] }) },
+    adminEmail: 'admin@example.com',
+  };
+  const api = createApp({ inspectionService: service, account }).listen(API_PORT, '127.0.0.1');
   await new Promise((resolve) => api.once('listening', resolve));
   const web = http.createServer(staticHandler);
   await listen(web, WEB_PORT);
@@ -87,6 +93,7 @@ const startServers = async () => {
     storage,
     accessToken,
     supabase,
+    notices,
     close: () => Promise.all([api, web, auth].map((server) => new Promise((resolve) => server.close(resolve)))),
   };
 };
