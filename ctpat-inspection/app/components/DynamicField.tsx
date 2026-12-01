@@ -1,6 +1,8 @@
 import React from 'react';
-import { StyleSheet, Switch, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import Text from './AppText';
+import Icon from './Icon';
+import { COLORS, COMPACT_BUTTON_HEIGHT, FONT, INPUT_HEIGHT, RADIUS } from '../models/theme';
 import { describeSignature, toSignatureValue } from '../models/signatureValue';
 import { FieldValue, FormField, SignatureValue } from '../models/InspectionForm';
 import SignatureCapture from './SignatureCapture';
@@ -16,13 +18,25 @@ export default function DynamicField({ field, value, onChange }: DynamicFieldPro
   const label = field.required ? `${field.label} *` : field.label;
 
   switch (field.type) {
-    case 'boolean':
+    case 'boolean': {
+      // A large Yes/No button instead of a small switch: easier to hit and to read in sunlight.
+      const isOn = value === true;
       return (
-        <View style={styles.switchRow}>
+        <View style={[styles.switchRow, isOn && styles.switchRowOn]}>
           <Text style={[styles.label, styles.switchLabel]}>{label}</Text>
-          <Switch value={value === true} onValueChange={onChange} />
+          <TouchableOpacity
+            style={[styles.toggle, isOn ? styles.toggleOn : styles.toggleOff]}
+            onPress={() => onChange(!isOn)}
+            accessibilityRole="switch"
+            accessibilityLabel={field.label}
+            accessibilityState={{ checked: isOn }}
+          >
+            <Icon name={isOn ? 'check-circle' : 'circle-outline'} size={26} color={isOn ? '#fff' : COLORS.textMuted} />
+            <Text chrome style={[styles.toggleText, isOn && styles.toggleTextOn]}>{isOn ? 'Yes' : 'No'}</Text>
+          </TouchableOpacity>
         </View>
       );
+    }
 
     case 'choice':
       return (
@@ -51,7 +65,11 @@ export default function DynamicField({ field, value, onChange }: DynamicFieldPro
       return (
         <View style={styles.group}>
           <Text style={styles.label}>{label}</Text>
-          {signature && <Text style={styles.signed}>✓ {describeSignature(signature)}</Text>}
+          {signature && (
+            <View style={styles.signedBox}>
+              <Text style={styles.signed}>✓ {describeSignature(signature)}</Text>
+            </View>
+          )}
           <SignatureCapture
             onSignatureSaved={(stored) => onChange(toSignatureValue(stored))}
           />
@@ -69,7 +87,7 @@ export default function DynamicField({ field, value, onChange }: DynamicFieldPro
             onChangeText={onChange}
             maxLength={field.maxLength}
             placeholder={field.type === 'date' ? 'MM/DD/YYYY' : field.type === 'time' ? 'HH:mm' : undefined}
-            placeholderTextColor="#999"
+            placeholderTextColor={COLORS.textMuted}
             autoCapitalize={field.key.endsWith('Name') ? 'words' : field.type === 'text' ? 'characters' : 'none'}
             autoCorrect={false}
           />
@@ -79,42 +97,69 @@ export default function DynamicField({ field, value, onChange }: DynamicFieldPro
 }
 
 const styles = StyleSheet.create({
-  group: { marginBottom: 16 },
-  label: { fontSize: 15, fontWeight: '600', color: '#444', marginBottom: 6 },
+  group: { marginBottom: 20 },
+  label: { fontSize: FONT.body, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
   input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ccc',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 17,
-    color: '#222',
+    minHeight: INPUT_HEIGHT,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: FONT.input,
+    color: COLORS.text,
   },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 12,
     marginBottom: 16,
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    padding: 12,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS,
+    padding: 16,
   },
-  switchLabel: { flex: 1, marginBottom: 0, marginRight: 12 },
-  choices: { flexDirection: 'row', flexWrap: 'wrap' },
-  choice: {
-    minHeight: 44,
+  switchRowOn: { borderColor: COLORS.success, backgroundColor: COLORS.successSoft },
+  switchLabel: { flex: 1, minWidth: 160, marginBottom: 0 },
+  toggle: {
+    minHeight: COMPACT_BUTTON_HEIGHT,
+    minWidth: 104,
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#007AFF',
-    borderRadius: 24,
-    paddingVertical: 8,
+    gap: 8,
     paddingHorizontal: 16,
-    marginRight: 8,
-    marginBottom: 8,
-    backgroundColor: '#fff',
+    borderRadius: RADIUS,
+    borderWidth: 2,
   },
-  choiceSelected: { backgroundColor: '#007AFF' },
-  choiceText: { fontSize: 15, color: '#007AFF', fontWeight: '600' },
+  toggleOn: { backgroundColor: COLORS.success, borderColor: COLORS.success },
+  toggleOff: { backgroundColor: COLORS.surface, borderColor: COLORS.textMuted },
+  toggleText: { fontSize: FONT.button, fontWeight: '700', color: COLORS.textMuted },
+  toggleTextOn: { color: '#fff' },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  choice: {
+    minHeight: COMPACT_BUTTON_HEIGHT,
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    borderRadius: RADIUS,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    backgroundColor: COLORS.surface,
+  },
+  choiceSelected: { backgroundColor: COLORS.primary },
+  choiceText: { fontSize: FONT.body, color: COLORS.primary, fontWeight: '700' },
   choiceTextSelected: { color: '#fff' },
-  signed: { fontSize: 15, color: '#1B8A3A', marginBottom: 6 },
+  signedBox: {
+    backgroundColor: COLORS.successSoft,
+    borderRadius: RADIUS,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  signed: { fontSize: FONT.body, fontWeight: '700', color: COLORS.success },
 });

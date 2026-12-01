@@ -5,7 +5,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Text from './AppText';
 import ContentWidth from './ContentWidth';
-import { COLORS, MIN_TOUCH_TARGET, SPACING, WIDE_CONTENT_MAX_WIDTH } from '../models/theme';
+import Icon from './Icon';
+import { COLORS, FONT, MIN_TOUCH_TARGET, SPACING, WIDE_CONTENT_MAX_WIDTH } from '../models/theme';
 
 interface Props {
   title: string;
@@ -42,8 +43,9 @@ export default function AppHeader({ title, onBack }: Props) {
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
+            <Icon name="arrow-left" size={28} color={COLORS.headerText} />
             <Text chrome style={styles.backText}>
-              ← Back
+              Back
             </Text>
           </TouchableOpacity>
         </View>
@@ -72,14 +74,17 @@ const styles = StyleSheet.create({
     minWidth: 64,
   },
   back: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: 'center',
+    minHeight: MIN_TOUCH_TARGET + 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     alignSelf: 'flex-start',
+    paddingRight: SPACING.md,
   },
-  backText: { fontSize: 17, color: COLORS.headerText, fontWeight: '600' },
+  backText: { fontSize: FONT.body, color: COLORS.headerText, fontWeight: '700' },
   title: {
     flexShrink: 1,
-    fontSize: 20,
+    fontSize: FONT.heading,
     fontWeight: 'bold',
     color: COLORS.headerText,
     textAlign: 'center',

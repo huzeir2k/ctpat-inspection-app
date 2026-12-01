@@ -73,7 +73,7 @@ const fillField = async (page, field, selectedChoices) => {
     }
     case 'signature': {
       const group = label.locator('xpath=..');
-      await group.getByText('✍️ Add Signature').click();
+      await group.getByText('Add Signature', { exact: true }).click();
       await page.getByPlaceholder('Type your signature here...').fill(SAMPLE.name);
       await page.getByText('Save Signature', { exact: true }).click();
       await group.getByText(`✓ Signed: ${SAMPLE.name}`).waitFor(); // scoped: a form has two signatures
@@ -199,6 +199,74 @@ const returningUserScenario = async (browser, accessToken) => {
 };
 
 // ---------------------------------------------------------------------------
+// Offline: a submission with no signal is kept on the device and sent when the connection returns.
+// ---------------------------------------------------------------------------
+
+const outboxLength = (page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('ctpat_outbox') || '[]').length);
+
+const isCreate = (r) => r.url().endsWith('/api/inspections') && r.request().method() === 'POST';
+
+/** Fills a whole inspection with the given freight bill, ready to submit. */
+const fillWithFreightBill = async (page, form, freightBill) => {
+  await page.goto(APP);
+  await page.getByText('Start Inspection', { exact: true }).click();
+  await chooseForm(page, form);
+  await tickChecklist(page, form);
+  await fillSignoff(page, form);
+  const freightField = form.fields.find((f) => f.key === 'freightBillNumber');
+  await labelOf(page, freightField).locator('xpath=following-sibling::input[1]').fill(freightBill);
+};
+
+const offlineScenario = async (page, servers) => {
+  const form = listForms().at(-1);
+  const recordsBefore = servers.Inspection.store.length;
+  const formCleared = () => page.getByText(`Checklist (0/${form.checklist.length})`).waitFor();
+
+  // 1. The signal drops before Submit: saved on the device, the form is cleared, nothing is sent.
+  await fillWithFreightBill(page, form, 'FB-OFFLINE-1');
+  await page.context().setOffline(true);
+  let attempts = 0;
+  const count = (request) => request.method() === 'POST' && request.url().endsWith('/api/inspections') && (attempts += 1);
+  page.on('request', count);
+  await page.getByText('Submit Inspection', { exact: true }).click();
+  await formCleared();
+  page.off('request', count);
+  assert.equal(attempts, 0, 'nothing is sent without signal');
+  assert.equal(await outboxLength(page), 1, 'the inspection is kept on the device');
+
+  // 2. The signal returns: it is sent by itself.
+  const sent = page.waitForResponse(isCreate);
+  await page.context().setOffline(false);
+  assert.equal((await sent).status(), 201, 'sent automatically when the connection returned');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('ctpat_outbox') || '[]').length === 0);
+  assert.equal(servers.Inspection.store.at(-1).values.freightBillNumber, 'FB-OFFLINE-1');
+
+  // 3. Online, but the server cannot be reached: kept, survives a reload, and "Send now" sends it.
+  await fillWithFreightBill(page, form, 'FB-OFFLINE-2');
+  await page.route('**/api/inspections', (route) => route.abort('connectionrefused'));
+  await page.getByText('Submit Inspection', { exact: true }).click();
+  await formCleared();
+  assert.equal(await outboxLength(page), 1, 'kept while the server is unreachable');
+
+  await page.goto(`${APP}/history`);
+  await page.getByText('Waiting to send (1)').waitFor();
+  await page.getByText('Waiting for signal. It will be sent automatically.').waitFor();
+  await page.screenshot({ path: path.join(SCREENSHOTS, 'history-waiting.png'), fullPage: true });
+
+  await page.unroute('**/api/inspections');
+  const resent = page.waitForResponse(isCreate);
+  await page.getByText('Send now', { exact: true }).click();
+  assert.equal((await resent).status(), 201, '"Send now" sent it');
+  await page.getByText('Waiting to send').waitFor({ state: 'detached' });
+  await page.getByText('FB-OFFLINE-2').waitFor();
+
+  const bills = servers.Inspection.store.slice(recordsBefore).map((r) => r.values.freightBillNumber);
+  assert.deepEqual(bills, ['FB-OFFLINE-1', 'FB-OFFLINE-2'], 'each inspection stored exactly once');
+  console.log('ok  offline: kept without signal, sent when it returned, survived a reload, "Send now" works, no duplicates');
+};
+
+// ---------------------------------------------------------------------------
 
 const run = async () => {
   fs.mkdirSync(SCREENSHOTS, { recursive: true });
@@ -260,6 +328,8 @@ const run = async () => {
     assert.equal(await page.getByText(FREIGHT_BILL).count(), listForms().length, 'history lists every submission with its freight bill');
     await page.screenshot({ path: path.join(SCREENSHOTS, 'history.png'), fullPage: true });
     console.log('ok  history shows all five inspections with their freight bill numbers');
+
+    await offlineScenario(page, servers);
 
     await responsiveScenarios(browser, servers.accessToken);
   } catch (error) {

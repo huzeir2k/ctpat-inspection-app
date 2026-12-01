@@ -30,5 +30,5 @@ export default function GoogleButton({ disabled = false, onStart, onError }: Pro
     }
   };
 
-  return <AuthButton title="Continue with Google" variant="secondary" onPress={handlePress} isLoading={isLoading} disabled={disabled} />;
+  return <AuthButton title="Continue with Google" icon="google" variant="secondary" onPress={handlePress} isLoading={isLoading} disabled={disabled} />;
 }

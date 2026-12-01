@@ -1,6 +1,7 @@
 import React, { forwardRef } from 'react';
 import { StyleSheet, TextInput, TextInputProps, TouchableOpacity, View } from 'react-native';
 import Text from './AppText';
+import { COLORS, FONT, INPUT_HEIGHT, RADIUS } from '../models/theme';
 
 interface Props extends TextInputProps {
   label: string;
@@ -32,19 +33,30 @@ AuthField.displayName = 'AuthField';
 export default AuthField;
 
 const styles = StyleSheet.create({
-  group: { marginTop: 16 },
-  label: { fontSize: 14, fontWeight: '600', color: '#333', marginBottom: 6 },
+  group: { marginTop: 20 },
+  label: { fontSize: FONT.body, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
   inputRow: { justifyContent: 'center' },
   input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    paddingHorizontal: 14,
+    minHeight: INPUT_HEIGHT,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS,
+    paddingHorizontal: 16,
     paddingVertical: 12,
-    fontSize: 16,
+    fontSize: FONT.input,
+    color: COLORS.text,
   },
-  inputWithAction: { paddingRight: 72 },
-  action: { position: 'absolute', right: 0, top: 0, bottom: 0, paddingHorizontal: 14, justifyContent: 'center' },
-  actionText: { color: '#0066cc', fontSize: 14, fontWeight: '600' },
+  inputWithAction: { paddingRight: 88 },
+  action: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    minWidth: 80,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: { color: COLORS.primary, fontSize: FONT.body, fontWeight: '700' },
 });

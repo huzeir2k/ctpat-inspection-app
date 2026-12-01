@@ -3,6 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import Text from './AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import KeyboardAwareScrollView from './KeyboardAwareScrollView';
+import Icon from './Icon';
+import { COLORS, FONT, RADIUS } from '../models/theme';
 
 export interface AuthNotice {
   kind: 'error' | 'info';
@@ -27,6 +29,9 @@ export default function AuthScreen({ title, subtitle, notice, children }: Props)
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 24 }]}
     >
       <View style={styles.column}>
+        <View style={styles.logo}>
+          <Icon name="truck-check" size={52} color={COLORS.primary} />
+        </View>
         <Text style={styles.title} accessibilityRole="header">
           {title}
         </Text>
@@ -53,7 +58,17 @@ export default function AuthScreen({ title, subtitle, notice, children }: Props)
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: COLORS.background,
+  },
+  logo: {
+    alignSelf: 'center',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
   },
   // flexGrow centres the form on tall screens; on short ones (keyboard open) it scrolls.
   content: {
@@ -69,27 +84,27 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   title: {
-    fontSize: 28,
-    fontWeight: '700',
+    fontSize: FONT.title + 4,
+    fontWeight: '800',
     textAlign: 'center',
-    color: '#1a1a1a',
+    color: COLORS.text,
   },
   subtitle: {
-    fontSize: 15,
+    fontSize: FONT.body,
     textAlign: 'center',
-    color: '#666',
+    color: COLORS.textMuted,
     marginTop: 8,
   },
   notice: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    marginTop: 16,
+    borderWidth: 2,
+    borderRadius: RADIUS,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 20,
   },
-  errorNotice: { backgroundColor: '#fdecea', borderColor: '#f5c2c0' },
-  infoNotice: { backgroundColor: '#e8f1fb', borderColor: '#b9d3f0' },
-  noticeText: { fontSize: 14, fontWeight: '600', textAlign: 'center' },
-  errorText: { color: '#b3261e' },
-  infoText: { color: '#0b4f99' },
+  errorNotice: { backgroundColor: COLORS.dangerSoft, borderColor: COLORS.danger },
+  infoNotice: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
+  noticeText: { fontSize: FONT.body, fontWeight: '700', textAlign: 'center' },
+  errorText: { color: COLORS.danger },
+  infoText: { color: COLORS.primaryDark },
 });

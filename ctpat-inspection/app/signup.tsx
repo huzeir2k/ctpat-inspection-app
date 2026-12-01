@@ -21,6 +21,7 @@ import {
 } from './models/accountFields';
 import { GOOGLE_SIGN_IN_ENABLED } from './models/features';
 import { PASSWORD_MAX_LENGTH, checkPassword } from './models/passwordRules';
+import { COLORS, FONT } from './models/theme';
 import SupabaseAuthService from './services/SupabaseAuthService';
 
 /**
@@ -157,7 +158,7 @@ export default function SignUpScreen() {
       />
       <PasswordRules password={password} />
 
-      <AuthButton title="Create account" onPress={handleSignUp} isLoading={isSubmitting} />
+      <AuthButton title="Create account" icon="account-plus" onPress={handleSignUp} isLoading={isSubmitting} />
       <Text style={styles.hint}>We will email you a code to confirm your address.</Text>
       <AuthButton title="I already have an account" variant="link" onPress={() => router.replace('/login')} />
     </AuthScreen>
@@ -165,5 +166,5 @@ export default function SignUpScreen() {
 }
 
 const styles = StyleSheet.create({
-  hint: { marginTop: 8, textAlign: 'center', fontSize: 13, color: '#666' },
+  hint: { marginTop: 12, textAlign: 'center', fontSize: FONT.small, color: COLORS.textMuted },
 });

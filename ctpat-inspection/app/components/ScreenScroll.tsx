@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, ScrollViewProps, View } from 'react-native';
+import { ScrollView, ScrollViewProps, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CONTENT_MAX_WIDTH, SPACING } from '../models/theme';
 
@@ -20,15 +20,22 @@ export default function ScreenScroll({
 }: ScreenScrollProps) {
   const insets = useSafeAreaInsets();
 
+  // The screen's own side padding, kept clear of the notch. (Setting paddingLeft/Right to the
+  // inset alone would override a screen's paddingHorizontal: React Native lets the more
+  // specific property win, which once left every form touching the screen edges.)
+  const own = StyleSheet.flatten(contentContainerStyle) ?? {};
+  const side = (specific: unknown) =>
+    Number(specific ?? own.paddingHorizontal ?? own.padding ?? SPACING.lg) || 0;
+
   return (
     <ScrollView
       contentContainerStyle={[
+        contentContainerStyle,
         {
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
+          paddingLeft: Math.max(insets.left, side(own.paddingLeft)),
+          paddingRight: Math.max(insets.right, side(own.paddingRight)),
           paddingBottom: SPACING.xl + insets.bottom,
         },
-        contentContainerStyle,
       ]}
       {...scrollViewProps}
     >

@@ -74,7 +74,7 @@ export default function LoginScreen() {
         editable={!isSubmitting}
       />
 
-      <AuthButton title="Sign In" onPress={handleSignIn} isLoading={isSubmitting} />
+      <AuthButton title="Sign In" icon="login" onPress={handleSignIn} isLoading={isSubmitting} />
 
       {GOOGLE_SIGN_IN_ENABLED ? (
         <>

@@ -1,12 +1,16 @@
 import { useFocusEffect } from "expo-router";
-import React, { useCallback, useState } from "react";
-import { Alert, StyleSheet, TouchableOpacity, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
+import AppButton from "../components/AppButton";
 import AppHeader from "../components/AppHeader";
+import Icon from "../components/Icon";
 import Text from "../components/AppText";
 import ContentWidth from "../components/ContentWidth";
+import OutboxList from "../components/OutboxList";
 import ScreenScroll from "../components/ScreenScroll";
+import useOutbox from "../components/useOutbox";
 import useScreenSize from "../components/useScreenSize";
-import { CONTENT_MAX_WIDTH, MIN_TOUCH_TARGET, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
+import { COLORS, CONTENT_MAX_WIDTH, FONT, RADIUS, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
 import { getFormById } from "../models/InspectionForm";
 import ApiService from "../services/ApiService";
 import PdfService from "../services/PdfService";
@@ -73,6 +77,14 @@ export default function HistoryView() {
     }, [loadInspections])
   );
 
+  // When a waiting inspection reaches the server, reload so it moves into the list below.
+  const outbox = useOutbox();
+  const previousCount = useRef(outbox.length);
+  useEffect(() => {
+    if (outbox.length < previousCount.current) loadInspections();
+    previousCount.current = outbox.length;
+  }, [outbox.length, loadInspections]);
+
   const handleViewPdf = async (id: string) => {
     try {
       await PdfService.openInspectionPdf(id);
@@ -110,40 +122,47 @@ export default function HistoryView() {
       <AppHeader title="Inspection History" />
 
       <ContentWidth maxWidth={isExpanded ? WIDE_CONTENT_MAX_WIDTH : CONTENT_MAX_WIDTH} style={styles.statsContainer}>
-        <View style={styles.statBox}>
-          <Text style={styles.statNumber}>{stats.totalInspections}</Text>
-          <Text chrome style={styles.statLabel}>Total</Text>
-        </View>
-        <View style={styles.statBox}>
-          <Text style={styles.statNumber}>{stats.thisMonth}</Text>
-          <Text chrome style={styles.statLabel}>This Month</Text>
-        </View>
-        <View style={styles.statBox}>
-          <Text style={styles.statNumber}>{stats.thisWeek}</Text>
-          <Text chrome style={styles.statLabel}>This Week</Text>
-        </View>
+        {[
+          { value: stats.totalInspections, label: "Total" },
+          { value: stats.thisMonth, label: "This Month" },
+          { value: stats.thisWeek, label: "This Week" },
+        ].map((stat) => (
+          <View key={stat.label} style={styles.statBox}>
+            <Text style={styles.statNumber}>{stat.value}</Text>
+            <Text chrome style={styles.statLabel}>{stat.label}</Text>
+          </View>
+        ))}
       </ContentWidth>
-
-      {!isOnline && (
-        <Text style={styles.emptyText}>Offline: showing inspections saved on this device.</Text>
-      )}
 
       <ScreenScroll
         style={styles.listContainer}
         maxContentWidth={isExpanded ? WIDE_CONTENT_MAX_WIDTH : CONTENT_MAX_WIDTH}
         contentContainerStyle={styles.listContent}
       >
+        {!isOnline && (
+          <View style={styles.offlineNotice}>
+            <Icon name="wifi-off" size={26} color={COLORS.warningText} />
+            <Text style={styles.offlineText}>Offline: showing inspections saved on this phone.</Text>
+          </View>
+        )}
+
+        <OutboxList items={outbox} />
+
         {loading ? (
           <Text style={styles.loadingText}>Loading...</Text>
         ) : inspections.length === 0 ? (
-          <Text style={styles.emptyText}>No completed inspections yet</Text>
+          <View style={styles.empty}>
+            <Icon name="clipboard-text-outline" size={64} color={COLORS.textMuted} />
+            <Text style={styles.emptyText}>No completed inspections yet</Text>
+          </View>
         ) : (
           // One column on phones, two when the window is wide (unfolded foldable).
           <View style={styles.cards}>
             {inspections.map((inspection) => (
               <View key={inspection.id} style={[styles.inspectionCard, isExpanded && styles.inspectionCardWide]}>
                 <View style={styles.cardHeader}>
-                  <View>
+                  <Icon name="check-circle" size={30} color={COLORS.success} />
+                  <View style={styles.cardHeaderText}>
                     <Text style={styles.cardTitle}>
                       {getFormById(inspection.formId)?.label ?? inspection.formId}
                     </Text>
@@ -155,7 +174,7 @@ export default function HistoryView() {
                   {inspection.freightBillNumber ? (
                     <View style={styles.detailRow}>
                       <Text style={styles.label}>Freight Bill:</Text>
-                      <Text style={styles.value}>{inspection.freightBillNumber}</Text>
+                      <Text style={[styles.value, styles.valueStrong]}>{inspection.freightBillNumber}</Text>
                     </View>
                   ) : null}
                   <View style={styles.detailRow}>
@@ -173,15 +192,15 @@ export default function HistoryView() {
                 </View>
 
                 <View style={styles.cardActions}>
-                  <TouchableOpacity accessibilityRole="button" style={styles.viewButton} onPress={() => handleViewPdf(inspection.id)}>
-                    <Text chrome style={styles.deleteButtonText}>View PDF</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity accessibilityRole="button"
-                    style={styles.deleteButton}
+                  <AppButton compact title="View PDF" icon="file-pdf-box" onPress={() => handleViewPdf(inspection.id)} style={styles.cardButton} />
+                  <AppButton
+                    compact
+                    title="Delete"
+                    icon="trash-can-outline"
+                    variant="dangerOutline"
                     onPress={() => handleDeleteInspection(inspection.id)}
-                  >
-                    <Text chrome style={styles.deleteButtonText}>Delete</Text>
-                  </TouchableOpacity>
+                    style={styles.cardButton}
+                  />
                 </View>
               </View>
             ))}
@@ -195,43 +214,54 @@ export default function HistoryView() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#f5f5f5",
+    backgroundColor: COLORS.background,
   },
   statsContainer: {
     flexDirection: "row",
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.lg,
-    gap: 10,
+    gap: SPACING.md,
   },
   statBox: {
     flex: 1,
-    backgroundColor: "white",
-    padding: 15,
-    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADIUS,
     alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
   },
   statNumber: {
-    fontSize: 28,
-    fontWeight: "bold",
-    color: "#2196F3",
+    fontSize: FONT.display - 4,
+    fontWeight: "800",
+    color: COLORS.primary,
   },
   statLabel: {
-    fontSize: 12,
-    color: "#666",
-    marginTop: 5,
+    fontSize: FONT.small,
+    fontWeight: "600",
+    color: COLORS.textMuted,
+    textAlign: "center",
   },
   listContainer: {
     flex: 1,
   },
   listContent: {
     paddingHorizontal: SPACING.lg,
-    paddingVertical: 10,
+    paddingTop: SPACING.xs,
   },
+  offlineNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.warningBorder,
+    borderWidth: 2,
+    borderRadius: RADIUS,
+    padding: SPACING.md,
+    marginBottom: SPACING.lg,
+  },
+  offlineText: { flex: 1, fontSize: FONT.body, fontWeight: "700", color: COLORS.warningText },
   cards: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -240,25 +270,23 @@ const styles = StyleSheet.create({
   loadingText: {
     textAlign: "center",
     marginTop: 20,
-    fontSize: 16,
-    color: "#999",
+    fontSize: FONT.body,
+    color: COLORS.textMuted,
   },
+  empty: { alignItems: "center", gap: 12, marginTop: 40 },
   emptyText: {
     textAlign: "center",
-    marginTop: 40,
-    fontSize: 16,
-    color: "#999",
+    fontSize: FONT.body,
+    fontWeight: "700",
+    color: COLORS.textMuted,
   },
   inspectionCard: {
     width: "100%",
-    backgroundColor: "white",
-    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
   },
   inspectionCardWide: {
     // Two columns: half the row, minus half of the gap between them.
@@ -267,73 +295,55 @@ const styles = StyleSheet.create({
   },
   cardHeader: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    backgroundColor: "#f9f9f9",
+    gap: 12,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    backgroundColor: COLORS.background,
     borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    borderBottomColor: COLORS.border,
   },
+  cardHeaderText: { flex: 1 },
   cardTitle: {
-    fontSize: 16,
-    fontWeight: "bold",
-    color: "#333",
+    fontSize: FONT.body + 1,
+    fontWeight: "800",
+    color: COLORS.text,
   },
   cardSubtitle: {
-    fontSize: 13,
-    color: "#666",
-    marginTop: 4,
+    fontSize: FONT.small,
+    color: COLORS.textMuted,
+    marginTop: 2,
   },
   cardContent: {
-    paddingHorizontal: 15,
-    paddingVertical: 12,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    gap: 10,
   },
   detailRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 8,
+    flexWrap: "wrap",
     gap: 12,
   },
   label: {
-    fontSize: 13,
-    fontWeight: "bold",
-    color: "#666",
+    fontSize: FONT.small,
+    fontWeight: "700",
+    color: COLORS.textMuted,
   },
   // Long values (dates) wrap inside the row instead of pushing past the edge.
   value: {
     flexShrink: 1,
-    fontSize: 13,
-    color: "#333",
+    fontSize: FONT.small,
+    color: COLORS.text,
     textAlign: "right",
   },
+  valueStrong: { fontSize: FONT.body, fontWeight: "800" },
   cardActions: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "flex-end",
-    paddingHorizontal: 15,
-    paddingBottom: 12,
-    gap: 8,
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: SPACING.lg,
+    gap: SPACING.md,
   },
-  viewButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: "#2196F3",
-    borderRadius: 6,
-  },
-  deleteButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: "#FF6B6B",
-    borderRadius: 6,
-  },
-  deleteButtonText: {
-    color: "white",
-    fontWeight: "bold",
-    fontSize: 14,
-  },
+  cardButton: { flexGrow: 1, flexBasis: 140 },
 });

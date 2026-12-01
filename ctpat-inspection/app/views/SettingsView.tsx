@@ -1,10 +1,12 @@
 import { useFocusEffect } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Alert, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import Text from "../components/AppText";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import AppHeader from "../components/AppHeader";
-import { MIN_TOUCH_TARGET } from "../models/theme";
+import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING } from "../models/theme";
+import AppButton from "../components/AppButton";
+import Icon, { IconName } from "../components/Icon";
 import KeyboardAwareScrollView from "../components/KeyboardAwareScrollView";
 import ApiService from "../services/ApiService";
 import SupabaseAuthService from "../services/SupabaseAuthService";
@@ -35,6 +37,7 @@ export default function SettingsView() {
   const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
   const [isSaving, setIsSaving] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [backendStatus, setBackendStatus] = useState<'healthy' | 'offline'>('offline');
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
@@ -211,201 +214,71 @@ export default function SettingsView() {
     }
   };
 
+  const toggleRow = (key: "autoSave" | "notificationsEnabled", label: string, description: string) => (
+    <View style={styles.settingItem}>
+      <View style={styles.settingTextContainer}>
+        <Text style={styles.settingLabel}>{label}</Text>
+        <Text style={styles.settingDescription}>{description}</Text>
+      </View>
+      <Switch
+        value={settings[key]}
+        onValueChange={(value) => handleSettingChange(key, value)}
+        trackColor={{ false: COLORS.border, true: COLORS.success }}
+        thumbColor="#fff"
+        accessibilityLabel={label}
+        style={styles.switch}
+      />
+    </View>
+  );
+
+  const isOnline = backendStatus === "healthy";
+
   return (
     <View style={styles.container}>
       <AppHeader title="Settings" />
 
-      <KeyboardAwareScrollView style={styles.content}>
-        {/* Backend Connection Status */}
+      <KeyboardAwareScrollView style={styles.content} contentContainerStyle={styles.contentInner}>
+        {/* Account */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Backend Connection</Text>
+          <SectionTitle icon="account-circle-outline" title="Account" />
+          {userEmail && (
+            <>
+              <Text style={styles.label}>Signed in as</Text>
+              <Text style={styles.userEmail}>{userEmail}</Text>
+            </>
+          )}
+          <AppButton title="Sign Out" icon="logout" variant="dangerOutline" onPress={handleSignOut} />
+        </View>
 
-          <View style={styles.statusSection}>
-            <View
-              style={[
-                styles.statusDot,
-                backendStatus === 'healthy' ? styles.healthyDot : styles.offlineDot
-              ]}
-            />
+        {/* Connection */}
+        <View style={styles.section}>
+          <SectionTitle icon="wifi" title="Connection" />
+          <View style={[styles.statusBox, isOnline ? styles.statusOnline : styles.statusOffline]}>
+            <Icon name={isOnline ? "check-circle" : "wifi-off"} size={30} color={isOnline ? COLORS.success : COLORS.warningText} />
             <View style={styles.statusInfo}>
-              <Text style={styles.statusText}>
-                {backendStatus === 'healthy' ? '✓ Connected' : '⚠ Offline'}
+              <Text style={[styles.statusText, { color: isOnline ? COLORS.success : COLORS.warningText }]}>
+                {isOnline ? "Connected" : "Offline"}
               </Text>
               <Text style={styles.statusSubtext}>
-                {backendStatus === 'healthy' ? 'Backend is running' : 'Running in offline mode'}
+                {isOnline ? "Inspections are sent right away." : "Inspections are saved on this phone and sent later."}
               </Text>
             </View>
           </View>
-
-          {userEmail && (
-            <View style={styles.userSection}>
-              <Text style={styles.userLabel}>Signed in as</Text>
-              <Text style={styles.userEmail}>{userEmail}</Text>
-              <TouchableOpacity accessibilityRole="button" style={styles.signOutButton} onPress={handleSignOut}>
-                <Text chrome style={styles.signOutButtonText}>Sign Out</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          <TouchableOpacity accessibilityRole="button"
-            style={styles.testButton}
-            onPress={checkBackendStatus}
-          >
-            <Text chrome style={styles.testButtonText}>Check Connection</Text>
-          </TouchableOpacity>
-
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Backend URL</Text>
-            <TextInput
-              style={styles.input}
-              placeholder={ApiService.getBaseUrl()}
-              value={settings.backendUrl}
-              onChangeText={(text) => handleSettingChange("backendUrl", text)}
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-          <View style={styles.formButtonContainer}>
-            <TouchableOpacity accessibilityRole="button"
-              style={styles.saveButton}
-              onPress={handleSaveBackendUrl}
-            >
-              <Text chrome style={styles.saveButtonText}>Save Backend URL</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button"
-              style={styles.cancelButton}
-              onPress={handleResetBackendUrl}
-            >
-              <Text chrome style={styles.cancelButtonText}>Reset to Default</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* General Settings Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>General Settings</Text>
-
-          {/* App Version */}
-          <View style={styles.settingItem}>
-            <View style={styles.settingTextContainer}>
-              <Text style={styles.settingLabel}>App Version</Text>
-              <Text style={styles.settingValue}>{settings.appVersion}</Text>
-            </View>
-          </View>
-
-          {/* Auto Save Toggle */}
-          <View style={styles.settingItem}>
-            <View style={styles.settingTextContainer}>
-              <Text style={styles.settingLabel}>Auto Save Inspections</Text>
-              <Text style={styles.settingDescription}>
-                Automatically save inspection data
-              </Text>
-            </View>
-            <Switch
-              value={settings.autoSave}
-              onValueChange={(value) => handleSettingChange("autoSave", value)}
-              trackColor={{ false: "#d0d0d0", true: "#81c784" }}
-              thumbColor={settings.autoSave ? "#4caf50" : "#888"}
-            />
-          </View>
-
-          {/* Notifications Toggle */}
-          <View style={styles.settingItem}>
-            <View style={styles.settingTextContainer}>
-              <Text style={styles.settingLabel}>Enable Notifications</Text>
-              <Text style={styles.settingDescription}>
-                Receive inspection reminders and alerts
-              </Text>
-            </View>
-            <Switch
-              value={settings.notificationsEnabled}
-              onValueChange={(value) =>
-                handleSettingChange("notificationsEnabled", value)
-              }
-              trackColor={{ false: "#d0d0d0", true: "#81c784" }}
-              thumbColor={settings.notificationsEnabled ? "#4caf50" : "#888"}
-            />
-          </View>
-        </View>
-
-        {/* CTPAT Email Configuration */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>CTPAT Recipient Email</Text>
-
-          {editingEmail ? (
-            <View style={styles.formSection}>
-              <View style={styles.formGroup}>
-                <Text style={styles.label}>CTPAT Receiver Email *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="example@ctpat.gov"
-                  value={settings.ctpatReceiverEmail}
-                  onChangeText={(text) =>
-                    handleSettingChange("ctpatReceiverEmail", text)
-                  }
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <View style={styles.formButtonContainer}>
-                <TouchableOpacity accessibilityRole="button"
-                  style={styles.saveButton}
-                  onPress={handleSaveEmail}
-                  disabled={isSaving}
-                >
-                  <Text chrome style={styles.saveButtonText}>
-                    {isSaving ? "Saving..." : "Save Email"}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity accessibilityRole="button"
-                  style={styles.cancelButton}
-                  onPress={() => setEditingEmail(false)}
-                >
-                  <Text chrome style={styles.cancelButtonText}>Cancel</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : (
-            <View>
-              <View style={styles.emailDisplay}>
-                {settings.ctpatReceiverEmail ? (
-                  <>
-                    <Text style={styles.emailLabel}>Current Email:</Text>
-                    <Text style={styles.emailValue}>
-                      {settings.ctpatReceiverEmail}
-                    </Text>
-                  </>
-                ) : (
-                  <Text style={styles.noEmailText}>No email configured</Text>
-                )}
-              </View>
-              <TouchableOpacity accessibilityRole="button"
-                style={styles.editButton}
-                onPress={() => setEditingEmail(true)}
-              >
-                <Text chrome style={styles.editButtonText}>
-                  {settings.ctpatReceiverEmail ? "Edit Email" : "Add Email"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
+          <AppButton title="Check Connection" icon="refresh" variant="secondary" onPress={checkBackendStatus} />
         </View>
 
         {/* Inspector Information */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Inspector Information</Text>
+          <SectionTitle icon="card-account-details-outline" title="Inspector Information" />
 
           <View style={styles.formGroup}>
             <Text style={styles.label}>Inspector Name</Text>
             <TextInput
               style={styles.input}
               placeholder="Enter your full name"
+              placeholderTextColor={COLORS.textMuted}
               value={settings.inspectorName}
-              onChangeText={(text) =>
-                handleSettingChange("inspectorName", text)
-              }
+              onChangeText={(text) => handleSettingChange("inspectorName", text)}
             />
           </View>
 
@@ -414,76 +287,141 @@ export default function SettingsView() {
             <TextInput
               style={styles.input}
               placeholder="Enter company name"
+              placeholderTextColor={COLORS.textMuted}
               value={settings.companyName}
               onChangeText={(text) => handleSettingChange("companyName", text)}
             />
           </View>
 
-          <TouchableOpacity accessibilityRole="button" style={styles.saveSettingsButton} onPress={saveSettings}>
-            <Text chrome style={styles.saveSettingsButtonText}>
-              {isSaving ? "Saving..." : "Save Inspector Information"}
-            </Text>
-          </TouchableOpacity>
+          <AppButton
+            title={isSaving ? "Saving..." : "Save Inspector Information"}
+            icon="content-save-outline"
+            onPress={saveSettings}
+            disabled={isSaving}
+          />
         </View>
 
-        {/* Debugging Tools */}
+        {/* CTPAT Email Configuration */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Debugging Tools</Text>
+          <SectionTitle icon="email-outline" title="CTPAT Recipient Email" />
 
-          <TouchableOpacity accessibilityRole="button"
-            style={styles.debugButton}
-            onPress={handleViewRequestStats}
-          >
-            <Text chrome style={styles.debugButtonText}>📊 View Request Stats</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity accessibilityRole="button"
-            style={styles.debugButton}
-            onPress={handleExportLogs}
-          >
-            <Text chrome style={styles.debugButtonText}>📋 Export Request Logs</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity accessibilityRole="button"
-            style={[styles.debugButton, styles.clearButton]}
-            onPress={() => ApiService.clearLogs()}
-          >
-            <Text chrome style={[styles.debugButtonText, styles.clearButtonText]}>
-              🗑️ Clear Request Logs
-            </Text>
-          </TouchableOpacity>
+          {editingEmail ? (
+            <>
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>CTPAT Receiver Email *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="example@ctpat.gov"
+                  placeholderTextColor={COLORS.textMuted}
+                  value={settings.ctpatReceiverEmail}
+                  onChangeText={(text) => handleSettingChange("ctpatReceiverEmail", text)}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </View>
+              <View style={styles.buttonRow}>
+                <AppButton
+                  title={isSaving ? "Saving..." : "Save Email"}
+                  icon="check"
+                  onPress={handleSaveEmail}
+                  disabled={isSaving}
+                  style={styles.rowButton}
+                />
+                <AppButton title="Cancel" variant="secondary" onPress={() => setEditingEmail(false)} style={styles.rowButton} />
+              </View>
+            </>
+          ) : (
+            <>
+              {settings.ctpatReceiverEmail ? (
+                <>
+                  <Text style={styles.label}>Current Email</Text>
+                  <Text style={styles.userEmail}>{settings.ctpatReceiverEmail}</Text>
+                </>
+              ) : (
+                <Text style={styles.settingDescription}>No email configured</Text>
+              )}
+              <AppButton
+                title={settings.ctpatReceiverEmail ? "Edit Email" : "Add Email"}
+                icon="pencil-outline"
+                variant="secondary"
+                onPress={() => setEditingEmail(true)}
+              />
+            </>
+          )}
         </View>
 
-        {/* Danger Zone */}
+        {/* General Settings */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Danger Zone</Text>
-          <TouchableOpacity accessibilityRole="button"
-            style={styles.dangerButton}
-            onPress={handleClearAppData}
-          >
-            <Text chrome style={styles.dangerButtonText}>⚠️ Clear All App Data</Text>
-          </TouchableOpacity>
+          <SectionTitle icon="tune-variant" title="General Settings" />
+          {toggleRow("autoSave", "Auto Save Inspections", "Automatically save inspection data")}
+          {toggleRow("notificationsEnabled", "Enable Notifications", "Receive inspection reminders and alerts")}
         </View>
 
-        {/* About Section */}
+        {/* Advanced: only needed by whoever sets the app up, so it starts folded away. */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>About</Text>
-          <View style={styles.aboutItem}>
-            <Text style={styles.aboutText}>
-              CTPAT Inspection and Signoff App
-            </Text>
-            <Text style={styles.aboutSubtext}>Version {settings.appVersion}</Text>
-          </View>
-          <View style={styles.aboutItem}>
-            <Text style={styles.aboutText}>
-              This app helps streamline the CTPAT inspection process for trucks
-              and trailers.
-            </Text>
-          </View>
+          <TouchableOpacity
+            style={styles.advancedToggle}
+            onPress={() => setShowAdvanced((shown) => !shown)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAdvanced }}
+          >
+            <Icon name="wrench-outline" size={28} color={COLORS.text} />
+            <Text style={styles.sectionTitle}>Advanced</Text>
+            <Icon name={showAdvanced ? "chevron-up" : "chevron-down"} size={32} color={COLORS.text} />
+          </TouchableOpacity>
+
+          {showAdvanced && (
+            <View style={styles.advanced}>
+              <Text style={styles.settingDescription}>For whoever sets up the app. Drivers do not need these.</Text>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>Backend URL</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder={ApiService.getBaseUrl()}
+                  placeholderTextColor={COLORS.textMuted}
+                  value={settings.backendUrl}
+                  onChangeText={(text) => handleSettingChange("backendUrl", text)}
+                  keyboardType="url"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+              <View style={styles.buttonRow}>
+                <AppButton compact title="Save Backend URL" icon="content-save-outline" onPress={handleSaveBackendUrl} style={styles.rowButton} />
+                <AppButton compact title="Reset to Default" icon="restore" variant="secondary" onPress={handleResetBackendUrl} style={styles.rowButton} />
+              </View>
+
+              <Text style={[styles.label, styles.subheading]}>Debugging Tools</Text>
+              <AppButton compact title="View Request Stats" icon="chart-box-outline" variant="secondary" onPress={handleViewRequestStats} />
+              <AppButton compact title="Export Request Logs" icon="text-box-outline" variant="secondary" onPress={handleExportLogs} />
+              <AppButton compact title="Clear Request Logs" icon="broom" variant="secondary" onPress={() => ApiService.clearLogs()} />
+
+              <Text style={[styles.label, styles.subheading]}>Danger Zone</Text>
+              <AppButton title="Clear All App Data" icon="delete-forever-outline" variant="danger" onPress={handleClearAppData} />
+            </View>
+          )}
         </View>
 
-        <View style={{ height: 40 }} />
+        {/* About */}
+        <View style={styles.section}>
+          <SectionTitle icon="information-outline" title="About" />
+          <Text style={styles.aboutText}>CTPAT Inspection and Signoff App</Text>
+          <Text style={styles.settingDescription}>Version {settings.appVersion}</Text>
+          <Text style={styles.settingDescription}>
+            This app helps streamline the CTPAT inspection process for trucks and trailers.
+          </Text>
+        </View>
       </KeyboardAwareScrollView>
+    </View>
+  );
+}
+
+function SectionTitle({ icon, title }: { icon: IconName; title: string }) {
+  return (
+    <View style={styles.sectionHeader}>
+      <Icon name={icon} size={28} color={COLORS.primary} />
+      <Text style={styles.sectionTitle} accessibilityRole="header">{title}</Text>
     </View>
   );
 }
@@ -491,298 +429,84 @@ export default function SettingsView() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#f5f5f5",
+    backgroundColor: COLORS.background,
   },
-  content: {
-    flex: 1,
-    padding: 15,
-  },
+  content: { flex: 1 },
+  contentInner: { paddingTop: SPACING.lg },
   section: {
-    backgroundColor: "#fff",
-    marginBottom: 20,
-    borderRadius: 8,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+    marginBottom: SPACING.lg,
+    gap: SPACING.md,
   },
+  sectionHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#333",
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e0e0e0",
-    backgroundColor: "#f9f9f9",
-  },
-  statusSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
-  },
-  statusDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    marginRight: 12,
-  },
-  healthyDot: {
-    backgroundColor: '#4CAF50',
-  },
-  offlineDot: {
-    backgroundColor: '#FF9800',
-  },
-  statusInfo: {
     flex: 1,
+    fontSize: FONT.heading,
+    fontWeight: "800",
+    color: COLORS.text,
   },
-  statusText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
-  },
-  statusSubtext: {
-    fontSize: 13,
-    color: '#999',
-    marginTop: 2,
-  },
-  userSection: {
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    backgroundColor: '#f9f9f9',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
-  },
-  userLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#333',
+  subheading: { marginTop: SPACING.md },
+  label: {
+    fontSize: FONT.body,
+    fontWeight: "700",
+    color: COLORS.text,
   },
   userEmail: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 2,
+    fontSize: FONT.body,
+    color: COLORS.textMuted,
+    marginTop: -6,
   },
-  signOutButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    marginTop: 10,
-    alignSelf: 'flex-start',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    backgroundColor: '#ffe5e5',
+  statusBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: RADIUS,
+    borderWidth: 2,
+    padding: SPACING.md,
   },
-  signOutButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#cc3333',
+  statusOnline: { backgroundColor: COLORS.successSoft, borderColor: COLORS.success },
+  statusOffline: { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBorder },
+  statusInfo: { flex: 1 },
+  statusText: { fontSize: FONT.body + 1, fontWeight: "800" },
+  statusSubtext: { fontSize: FONT.small, color: COLORS.text, marginTop: 2 },
+  formGroup: { gap: 8 },
+  input: {
+    minHeight: INPUT_HEIGHT,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: FONT.input,
+    color: COLORS.text,
+    backgroundColor: COLORS.surface,
   },
-  testButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    marginHorizontal: 15,
-    marginVertical: 12,
-    backgroundColor: '#007AFF',
-    paddingVertical: 10,
-    borderRadius: 6,
-    alignItems: 'center',
-  },
-  testButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
-  },
+  buttonRow: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.md },
+  rowButton: { flexGrow: 1, flexBasis: 150 },
   settingItem: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f0f0f0",
+    gap: SPACING.md,
+    minHeight: MIN_TOUCH_TARGET + 16,
+    paddingVertical: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
   },
-  settingTextContainer: {
-    flex: 1,
-  },
-  settingLabel: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#333",
-    marginBottom: 4,
-  },
-  settingValue: {
-    fontSize: 14,
-    color: "#666",
-  },
-  settingDescription: {
-    fontSize: 13,
-    color: "#999",
-    marginTop: 4,
-  },
-  formSection: {
-    padding: 15,
-    backgroundColor: "#f9f9f9",
-  },
-  formGroup: {
-    marginBottom: 15,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#333",
-    marginBottom: 8,
-  },
-  input: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#ddd",
-    borderRadius: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: "#333",
-  },
-  formButtonContainer: {
+  settingTextContainer: { flex: 1 },
+  settingLabel: { fontSize: FONT.body, fontWeight: "700", color: COLORS.text },
+  settingDescription: { fontSize: FONT.small, color: COLORS.textMuted, marginTop: 2 },
+  // Android's switch is small; enlarge it so it is easy to hit.
+  switch: { transform: [{ scale: 1.3 }], marginRight: 8 },
+  advancedToggle: {
     flexDirection: "row",
+    alignItems: "center",
     gap: 10,
+    minHeight: MIN_TOUCH_TARGET + 8,
   },
-  saveButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    flex: 1,
-    backgroundColor: "#007AFF",
-    paddingVertical: 12,
-    borderRadius: 6,
-    alignItems: "center",
-  },
-  saveButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#fff",
-  },
-  cancelButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    flex: 1,
-    backgroundColor: "#ddd",
-    paddingVertical: 12,
-    borderRadius: 6,
-    alignItems: "center",
-  },
-  cancelButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#333",
-  },
-  emailDisplay: {
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    backgroundColor: "#f9f9f9",
-  },
-  emailLabel: {
-    fontSize: 13,
-    color: "#999",
-    marginBottom: 6,
-    fontWeight: "500",
-  },
-  emailValue: {
-    fontSize: 16,
-    color: "#333",
-    fontWeight: "600",
-  },
-  noEmailText: {
-    fontSize: 14,
-    color: "#999",
-    fontStyle: "italic",
-  },
-  editButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    marginHorizontal: 15,
-    marginBottom: 15,
-    backgroundColor: "#007AFF",
-    paddingVertical: 12,
-    borderRadius: 6,
-    alignItems: "center",
-  },
-  editButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#fff",
-  },
-  saveSettingsButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    marginHorizontal: 15,
-    marginBottom: 15,
-    backgroundColor: "#007AFF",
-    paddingVertical: 12,
-    borderRadius: 6,
-    alignItems: "center",
-  },
-  saveSettingsButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#fff",
-  },
-  debugButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    marginHorizontal: 15,
-    marginVertical: 8,
-    backgroundColor: '#5C6BC0',
-    paddingVertical: 12,
-    borderRadius: 6,
-    alignItems: 'center',
-  },
-  debugButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  clearButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    backgroundColor: '#9C27B0',
-  },
-  clearButtonText: {
-    color: '#fff',
-  },
-  dangerButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    marginHorizontal: 15,
-    marginVertical: 10,
-    backgroundColor: '#F44336',
-    paddingVertical: 12,
-    borderRadius: 6,
-    alignItems: 'center',
-  },
-  dangerButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  aboutItem: {
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f0f0f0",
-  },
-  aboutText: {
-    fontSize: 14,
-    color: "#333",
-    lineHeight: 20,
-  },
-  aboutSubtext: {
-    fontSize: 13,
-    color: "#999",
-    marginTop: 4,
-  },
+  advanced: { gap: SPACING.md },
+  aboutText: { fontSize: FONT.body, fontWeight: "700", color: COLORS.text },
 });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import Text from './AppText';
+import { COLORS, FONT } from '../models/theme';
 
 /** A thin line with a word in the middle, e.g. "or sign up with email". */
 export default function AuthDivider({ label }: { label: string }) {
@@ -14,7 +15,7 @@ export default function AuthDivider({ label }: { label: string }) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', marginTop: 20 },
-  line: { flex: 1, height: 1, backgroundColor: '#d0d0d0' },
-  label: { marginHorizontal: 12, color: '#777', fontSize: 13 },
+  row: { flexDirection: 'row', alignItems: 'center', marginTop: 24 },
+  line: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  label: { marginHorizontal: 12, color: COLORS.textMuted, fontSize: FONT.small },
 });

@@ -5,6 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import ApiService from './services/ApiService';
+import OutboxService from './services/OutboxService';
 import SupabaseAuthService from './services/SupabaseAuthService';
 
 const SETTINGS_STORAGE_KEY = 'ctpat_app_settings';
@@ -79,12 +80,18 @@ export default function RootLayout() {
     };
   }, []);
 
+  const isSignedIn = session !== null && session !== undefined;
+
+  // Send inspections that were submitted without signal, now and whenever the connection returns.
+  useEffect(() => {
+    if (!isSignedIn) return;
+    return OutboxService.start();
+  }, [isSignedIn]);
+
   // Render nothing while the splash screen is still showing.
   if (session === undefined) {
     return null;
   }
-
-  const isSignedIn = session !== null;
 
   // Stack.Protected removes the screens that do not apply: signed out, only the sign-in, sign-up
   // and password-reset screens exist; signed in, they are gone. When the session changes the router moves to the first

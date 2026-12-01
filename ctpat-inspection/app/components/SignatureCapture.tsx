@@ -4,7 +4,9 @@ import { Alert, KeyboardAvoidingView, Modal, ScrollView, StyleSheet, TextInput, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Text from './AppText';
 import useScreenSize from './useScreenSize';
-import { MIN_TOUCH_TARGET } from '../models/theme';
+import AppButton from './AppButton';
+import Icon from './Icon';
+import { COLORS, FONT, MIN_TOUCH_TARGET, RADIUS } from '../models/theme';
 import SignatureService, { StoredSignature } from '../services/SignatureService';
 
 interface SignatureCaptureProps {
@@ -115,17 +117,18 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
     }
   };
 
+
   return (
     <>
-      <TouchableOpacity accessibilityRole="button"
-        style={styles.openButton}
+      <AppButton
+        title="Add Signature"
+        icon="draw-pen"
+        variant="secondary"
         onPress={() => {
           setShowModal(true);
           handleLoadSignatures();
         }}
-      >
-        <Text chrome style={styles.openButtonText}>✍️ Add Signature</Text>
-      </TouchableOpacity>
+      />
 
       <Modal visible={showModal} animationType="slide" transparent>
         {/* The sheet sits at the bottom of the screen, so lift it above the keyboard. */}
@@ -135,18 +138,24 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
         >
           <View style={[styles.modalContent, isExpanded ? styles.modalContentCentered : { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Signature</Text>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={() => setShowModal(false)}>
-                <Text chrome style={styles.closeButton}>✕</Text>
+              <Text style={styles.modalTitle} accessibilityRole="header">Signature</Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={styles.closeButton}
+                onPress={() => setShowModal(false)}
+              >
+                <Icon name="close" size={32} color={COLORS.text} />
               </TouchableOpacity>
             </View>
 
             <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
               {/* Signature Input */}
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Enter Your Signature</Text>
+                <Text style={styles.sectionTitle}>Type your signature</Text>
                 <Text style={styles.sectionDescription}>
-                  Type your name or initials (draw your signature on a paper and take a photo to use as signature image)
+                  Type your full name or initials. To use your handwritten signature, sign a piece of paper
+                  and upload a photo of it below.
                 </Text>
                 <TextInput
                   style={styles.signatureInput}
@@ -154,55 +163,39 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
                   value={signatureInput}
                   onChangeText={setSignatureInput}
                   multiline
-                  placeholderTextColor="#999"
+                  placeholderTextColor={COLORS.textMuted}
+                  accessibilityLabel="Your signature"
                 />
-                <TouchableOpacity accessibilityRole="button"
-                  style={styles.primaryButton}
-                  onPress={handleSaveTextSignature}
-                >
-                  <Text chrome style={styles.buttonText}>Save Signature</Text>
-                </TouchableOpacity>
+                <AppButton title="Save Signature" icon="check" onPress={handleSaveTextSignature} />
               </View>
 
               {/* Upload Signature */}
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Upload Signature Image</Text>
-                <Text style={styles.sectionDescription}>
-                  Upload a photo of your handwritten signature
-                </Text>
-                <TouchableOpacity accessibilityRole="button"
-                  style={styles.uploadButton}
-                  onPress={handleUploadSignature}
-                >
-                  <Text chrome style={styles.buttonText}>📸 Upload Image</Text>
-                </TouchableOpacity>
+                <Text style={styles.sectionTitle}>Or upload a photo</Text>
+                <Text style={styles.sectionDescription}>A photo of your signature on paper.</Text>
+                <AppButton title="Upload Image" icon="camera" variant="secondary" onPress={handleUploadSignature} />
               </View>
 
               {/* Saved Signatures */}
               {savedSignatures.length > 0 && (
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>
-                    Saved Signatures ({savedSignatures.length})
-                  </Text>
+                  <Text style={styles.sectionTitle}>Saved signatures ({savedSignatures.length})</Text>
                   {savedSignatures.map((sig) => (
                     <View key={sig.id} style={styles.signatureCard}>
                       <View style={styles.signatureInfo}>
+                        <Icon name={sig.type === 'uploaded' ? 'image-outline' : 'draw-pen'} size={26} color={COLORS.textMuted} />
                         <Text style={styles.signatureLabel}>{sig.name}</Text>
-                        <Text style={styles.signatureType}>Type: {sig.type}</Text>
                       </View>
                       <View style={styles.signatureActions}>
-                        <TouchableOpacity accessibilityRole="button"
-                          onPress={() => handleSelectSignature(sig)}
-                          style={[styles.microButton, styles.useButton]}
-                        >
-                          <Text style={styles.microButtonText}>Use</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity accessibilityRole="button"
+                        <AppButton compact title="Use" icon="check" onPress={() => handleSelectSignature(sig)} style={styles.cardButton} />
+                        <AppButton
+                          compact
+                          title="Delete"
+                          icon="trash-can-outline"
+                          variant="dangerOutline"
                           onPress={() => handleDeleteSignature(sig.id)}
-                          style={[styles.microButton, styles.deleteButton]}
-                        >
-                          <Text style={styles.microButtonText}>Del</Text>
-                        </TouchableOpacity>
+                          style={styles.cardButton}
+                        />
                       </View>
                     </View>
                   ))}
@@ -211,12 +204,7 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
             </ScrollView>
 
             <View style={styles.modalFooter}>
-              <TouchableOpacity accessibilityRole="button"
-                style={styles.cancelButton}
-                onPress={() => setShowModal(false)}
-              >
-                <Text chrome style={styles.buttonText}>Close</Text>
-              </TouchableOpacity>
+              <AppButton title="Close" variant="secondary" onPress={() => setShowModal(false)} />
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -226,21 +214,6 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
 }
 
 const styles = StyleSheet.create({
-  openButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    backgroundColor: '#FF6B6B',
-    paddingVertical: 12,
-    paddingHorizontal: 15,
-    borderRadius: 8,
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  openButtonText: {
-    color: 'white',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
   modalContainer: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -255,10 +228,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 560,
     alignSelf: 'center',
-    backgroundColor: 'white',
+    backgroundColor: COLORS.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    maxHeight: '90%',
+    maxHeight: '92%',
     overflow: 'hidden',
   },
   modalContentCentered: {
@@ -268,170 +241,82 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingLeft: 20,
+    paddingRight: 8,
+    paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#eee',
+    borderBottomColor: COLORS.border,
   },
   modalTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#333',
+    fontSize: FONT.heading,
+    fontWeight: '800',
+    color: COLORS.text,
   },
   closeButton: {
-    fontSize: 24,
-    color: '#999',
-    fontWeight: 'bold',
-    minWidth: 44,
-    minHeight: 44,
-    textAlign: 'center',
-    textAlignVertical: 'center',
-    lineHeight: 44,
+    minWidth: MIN_TOUCH_TARGET + 8,
+    minHeight: MIN_TOUCH_TARGET + 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalBody: {
     paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingVertical: 16,
   },
   modalFooter: {
     paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingVertical: 14,
     borderTopWidth: 1,
-    borderTopColor: '#eee',
+    borderTopColor: COLORS.border,
   },
   section: {
-    marginBottom: 25,
+    marginBottom: 28,
   },
   sectionTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 10,
+    fontSize: FONT.body + 1,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginBottom: 6,
   },
   sectionDescription: {
-    fontSize: 13,
-    color: '#666',
+    fontSize: FONT.small,
+    color: COLORS.textMuted,
     marginBottom: 12,
-  },
-  drawingArea: {
-    backgroundColor: '#f5f5f5',
-    borderWidth: 2,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    height: 150,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  drawingPlaceholder: {
-    color: '#999',
-    fontSize: 13,
-    textAlign: 'center',
-  },
-  button: {
-    paddingVertical: 12,
-    paddingHorizontal: 15,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryButton: {
-    backgroundColor: '#007AFF',
-    flex: 1,
-  },
-  secondaryButton: {
-    backgroundColor: '#FF9500',
-    flex: 1,
-  },
-  uploadButton: {
-    backgroundColor: '#34C759',
-    paddingVertical: 12,
-    paddingHorizontal: 15,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  cancelButton: {
-    backgroundColor: '#999',
-  },
-  buttonText: {
-    color: 'white',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  signaturePreview: {
-    marginRight: 15,
-    backgroundColor: '#f9f9f9',
-    borderRadius: 8,
-    padding: 10,
-    alignItems: 'center',
-  },
-  signatureImage: {
-    width: 150,
-    height: 80,
-    borderRadius: 4,
-    marginBottom: 8,
-    backgroundColor: 'white',
-    borderWidth: 1,
-    borderColor: '#eee',
-  },
-  signatureLabel: {
-    fontSize: 11,
-    color: '#666',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  signatureActions: {
-    flexDirection: 'row',
-    gap: 5,
-  },
-  microButton: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 4,
-  },
-  selectButton: {
-    backgroundColor: '#4CAF50',
-  },
-  deleteButton: {
-    backgroundColor: '#FF6B6B',
-  },
-  microButtonText: {
-    color: 'white',
-    fontSize: 11,
-    fontWeight: 'bold',
+    lineHeight: 22,
   },
   signatureInput: {
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 14,
-    color: '#333',
-    backgroundColor: '#fff',
-    marginBottom: 12,
-    minHeight: 80,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS,
+    padding: 14,
+    fontSize: FONT.input + 2,
+    color: COLORS.text,
+    backgroundColor: COLORS.surface,
+    marginBottom: 14,
+    minHeight: 96,
     textAlignVertical: 'top',
   },
   signatureCard: {
-    backgroundColor: '#f9f9f9',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#eee',
+    backgroundColor: COLORS.background,
+    borderRadius: RADIUS,
+    padding: 14,
+    marginBottom: 12,
+    gap: 12,
   },
   signatureInfo: {
-    marginBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  signatureType: {
-    fontSize: 12,
-    color: '#999',
-    marginTop: 2,
+  signatureLabel: {
+    flex: 1,
+    fontSize: FONT.body,
+    fontWeight: '700',
+    color: COLORS.text,
   },
-  useButton: {
-    backgroundColor: '#4CAF50',
+  signatureActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
   },
+  cardButton: { flexGrow: 1 },
 });

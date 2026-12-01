@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { FlatList, Modal, StyleSheet, TouchableOpacity, View } from 'react-native';
 import Text from './AppText';
+import Icon from './Icon';
 import { FormDefinition } from '../models/InspectionForm';
+import { BUTTON_HEIGHT, COLORS, FONT, RADIUS } from '../models/theme';
 
 interface FormTypePickerProps {
   forms: FormDefinition[];
@@ -23,10 +25,11 @@ export default function FormTypePicker({ forms, selectedFormId, onSelect }: Form
         accessibilityRole="button"
         accessibilityLabel="Choose inspection type"
       >
+        <Icon name="clipboard-list-outline" size={28} color={COLORS.primary} />
         <Text style={selected ? styles.value : styles.placeholder}>
           {selected ? selected.label : 'Select an inspection form...'}
         </Text>
-        <Text chrome style={styles.arrow}>▾</Text>
+        <Icon name="chevron-down" size={32} color={COLORS.primary} />
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
@@ -50,8 +53,12 @@ export default function FormTypePicker({ forms, selectedFormId, onSelect }: Form
                     onSelect(item.id);
                   }}
                 >
-                  <Text style={styles.optionLabel}>{item.label}</Text>
-                  <Text style={styles.optionCount}>{item.checklist.length} checklist items</Text>
+                  <Icon name="truck-outline" size={30} color={COLORS.primary} />
+                  <View style={styles.optionText}>
+                    <Text style={styles.optionLabel}>{item.label}</Text>
+                    <Text style={styles.optionCount}>{item.checklist.length} checklist items</Text>
+                  </View>
+                  {item.id === selectedFormId ? <Icon name="check" size={28} color={COLORS.primary} /> : null}
                 </TouchableOpacity>
               )}
             />
@@ -63,33 +70,45 @@ export default function FormTypePicker({ forms, selectedFormId, onSelect }: Form
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: 14, fontWeight: '600', color: '#555', marginBottom: 6 },
+  label: { fontSize: FONT.body, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
   dropdown: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#007AFF',
-    borderRadius: 10,
-    minHeight: 52,
-    padding: 14,
+    gap: 12,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    borderRadius: RADIUS,
+    minHeight: BUTTON_HEIGHT + 4,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   // flex: 1 lets a long form name wrap instead of pushing the arrow off the edge.
-  value: { flex: 1, fontSize: 18, fontWeight: '600', color: '#222', marginRight: 8 },
-  placeholder: { flex: 1, fontSize: 18, color: '#999', marginRight: 8 },
-  arrow: { fontSize: 18, color: '#007AFF' },
+  value: { flex: 1, fontSize: FONT.input, fontWeight: '700', color: COLORS.text },
+  placeholder: { flex: 1, fontSize: FONT.input, color: COLORS.textMuted },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
-    padding: 24,
+    padding: 16,
   },
   // A centred dialog, never wider than a phone's width, even on an unfolded foldable.
-  sheet: { backgroundColor: '#fff', borderRadius: 14, padding: 16, maxHeight: '80%', width: '100%', maxWidth: 560, alignSelf: 'center' },
-  sheetTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 10, color: '#222' },
-  option: { minHeight: 52, justifyContent: 'center', paddingVertical: 14, paddingHorizontal: 10, borderRadius: 8 },
-  optionSelected: { backgroundColor: '#E6F0FF' },
-  optionLabel: { fontSize: 18, fontWeight: '600', color: '#222' },
-  optionCount: { fontSize: 13, color: '#777', marginTop: 2 },
+  sheet: { backgroundColor: COLORS.surface, borderRadius: 16, padding: 16, maxHeight: '85%', width: '100%', maxWidth: 560, alignSelf: 'center' },
+  sheetTitle: { fontSize: FONT.heading, fontWeight: '800', marginBottom: 12, color: COLORS.text },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    minHeight: 72,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    marginBottom: 6,
+  },
+  optionSelected: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
+  optionText: { flex: 1 },
+  optionLabel: { fontSize: FONT.body + 1, fontWeight: '700', color: COLORS.text },
+  optionCount: { fontSize: FONT.small, color: COLORS.textMuted, marginTop: 2 },
 });

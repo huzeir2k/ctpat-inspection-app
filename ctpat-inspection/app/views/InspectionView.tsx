@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Alert, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import AppButton from "../components/AppButton";
 import AppHeader from "../components/AppHeader";
 import Text from "../components/AppText";
+import Icon, { IconName } from "../components/Icon";
 import ChecklistSection from "../components/ChecklistSection";
 import ContentWidth from "../components/ContentWidth";
 import DynamicField from "../components/DynamicField";
@@ -19,25 +21,19 @@ import {
   reconcileDraft,
   toSubmission,
 } from "../models/InspectionForm";
-import { COLORS, MIN_TOUCH_TARGET, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
-import ApiService from "../services/ApiService";
+import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
 import EmailService from "../services/EmailService";
+import OutboxService from "../services/OutboxService";
 import PdfService from "../services/PdfService";
 import StorageService from "../services/StorageService";
 
 type Tab = "checklist" | "signoff";
-
-const newIdempotencyKey = () =>
-  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 export default function InspectionView() {
   const { isExpanded } = useScreenSize();
   const [draft, setDraft] = useState<InspectionDraft | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("checklist");
   const [isBusy, setIsBusy] = useState(false);
-
-  // One key per submission attempt, so a retry after a network error cannot create a duplicate.
-  const idempotencyKey = useRef<string | null>(null);
 
   const form = draft ? getFormById(draft.formId) : undefined;
 
@@ -50,7 +46,6 @@ export default function InspectionView() {
   }, []);
 
   const updateDraft = (change: (current: InspectionDraft) => InspectionDraft) => {
-    idempotencyKey.current = null;
     setDraft((current) => (current ? change(current) : current));
   };
 
@@ -84,29 +79,21 @@ export default function InspectionView() {
     }
   };
 
-  const emailReport = async (inspectionId: string, summaryId: string, recipient: string) => {
-    try {
-      const response = await ApiService.sendInspectionEmail(inspectionId, recipient);
-      if (!response.success) throw new Error(response.error?.message || "Email failed");
-      return;
-    } catch (error) {
-      console.warn("Server email failed, trying the device mail app:", error);
-    }
-
+  /** Opens the phone's mail app with the PDF attached; the user still has to tap Send. */
+  const emailFromPhone = async (inspectionId: string, summaryId: string, recipient: string, printName: string) => {
     try {
       const pdfPath = await PdfService.downloadInspectionPdf(inspectionId);
-      if (!pdfPath || !form || !draft) return;
-      await EmailService.sendInspectionReport(
-        pdfPath,
-        recipient,
-        form.label,
-        summaryId,
-        String(draft.values.printName ?? "")
-      );
-    } catch (error) {
-      console.warn("Device mail also failed:", error);
+      if (pdfPath && form) await EmailService.sendInspectionReport(pdfPath, recipient, form.label, summaryId, printName);
+    } catch (error: any) {
+      Alert.alert("Could not open the mail app", error.message || "Please try again.");
     }
   };
+
+  const viewPdfButton = (inspectionId: string) => ({
+    text: "View PDF",
+    onPress: () =>
+      PdfService.openInspectionPdf(inspectionId).catch((error) => Alert.alert("Could not open PDF", error.message)),
+  });
 
   const handleSubmit = async () => {
     if (!draft || !form) return;
@@ -118,44 +105,71 @@ export default function InspectionView() {
     }
 
     setIsBusy(true);
+    const recipient = draft.recipientEmail.trim();
+    const printName = String(draft.values.printName ?? "");
+
+    // Saved on the device first, so the inspection survives no signal or the app closing.
+    let id: string;
     try {
-      idempotencyKey.current ??= newIdempotencyKey();
-      const response = await ApiService.createInspection(toSubmission(form, draft), idempotencyKey.current);
-      if (!response.success) {
-        throw new Error(response.error?.message || "The server rejected the inspection.");
+      ({ id } = await OutboxService.enqueue({
+        submission: toSubmission(form, draft),
+        recipientEmail: recipient,
+        summary: {
+          formId: form.id,
+          freightBillNumber: String(draft.values.freightBillNumber ?? ""),
+          printName,
+          date: String(draft.values.date ?? ""),
+          time: String(draft.values.time ?? ""),
+        },
+      }));
+    } catch (error: any) {
+      setIsBusy(false);
+      Alert.alert("Could not save the inspection", error.message || "Please try again.");
+      return;
+    }
+
+    try {
+      await OutboxService.flush();
+      const waiting = await OutboxService.get(id);
+
+      // The server refused the data itself: keep the form open so it can be corrected.
+      if (waiting?.status === "needs_attention" && !waiting.inspectionId) {
+        await OutboxService.remove(id);
+        Alert.alert("Submission failed", waiting.lastError || "The server rejected the inspection.");
+        return;
       }
 
-      const { inspectionId, summaryId } = response.data;
-      const recipient = draft.recipientEmail.trim();
-      if (recipient) await emailReport(inspectionId, summaryId, recipient);
-
-      await StorageService.addToHistory({
-        id: inspectionId,
-        formId: form.id,
-        summaryId,
-        freightBillNumber: String(draft.values.freightBillNumber ?? ""),
-        printName: String(draft.values.printName ?? ""),
-        date: String(draft.values.date ?? ""),
-        time: String(draft.values.time ?? ""),
-        completedAt: new Date().toISOString(),
-      });
       await StorageService.clearDraft(form.id);
-      idempotencyKey.current = null;
       setDraft(createEmptyDraft(form));
       setActiveTab("checklist");
 
-      Alert.alert("Inspection Submitted", `${form.label}\n${summaryId}`, [
-        {
-          text: "View PDF",
-          onPress: () =>
-            PdfService.openInspectionPdf(inspectionId).catch((error) =>
-              Alert.alert("Could not open PDF", error.message)
-            ),
-        },
-        { text: "OK" },
-      ]);
-    } catch (error: any) {
-      Alert.alert("Submission failed", error.message || "Please try again.");
+      if (!waiting) {
+        const sent = OutboxService.getSent(id);
+        Alert.alert("Inspection Submitted", `${form.label}\n${sent?.summaryId ?? ""}`, [
+          ...(sent ? [viewPdfButton(sent.inspectionId)] : []),
+          { text: "OK" },
+        ]);
+      } else if (waiting.inspectionId && waiting.status === "needs_attention") {
+        // Saved, but the server cannot email it (for example, a recipient it does not allow).
+        const { inspectionId, summaryId = "" } = waiting;
+        await OutboxService.remove(id);
+        Alert.alert("Inspection Submitted", `${form.label}\n${summaryId}\n\n${waiting.lastError ?? ""}`, [
+          viewPdfButton(inspectionId),
+          { text: "Email from phone", onPress: () => emailFromPhone(inspectionId, summaryId, recipient, printName) },
+          { text: "OK" },
+        ]);
+      } else if (waiting.inspectionId) {
+        Alert.alert(
+          "Inspection Submitted",
+          `${form.label}\n${waiting.summaryId ?? ""}\n\nThe email could not be sent yet. It will be sent automatically.`,
+          [viewPdfButton(waiting.inspectionId), { text: "OK" }]
+        );
+      } else {
+        Alert.alert(
+          "Saved on this device",
+          "There is no connection right now. The inspection will be sent automatically as soon as there is signal. You can follow it in Inspection History."
+        );
+      }
     } finally {
       setIsBusy(false);
     }
@@ -196,31 +210,23 @@ export default function InspectionView() {
         ))}
 
         <Text style={styles.sectionTitle}>Email Report (optional)</Text>
+        <Text style={styles.hint}>Who should receive the PDF? Leave empty to skip.</Text>
         <TextInput
           style={styles.input}
           value={draft.recipientEmail}
           onChangeText={(recipientEmail) => updateDraft((current) => ({ ...current, recipientEmail }))}
           placeholder="recipient@example.com"
-          placeholderTextColor="#999"
+          placeholderTextColor={COLORS.textMuted}
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
+          accessibilityLabel="Email report to"
         />
 
-        <TouchableOpacity accessibilityRole="button" style={styles.previewButton} onPress={handlePreview} disabled={isBusy}>
-          <Text chrome style={styles.previewButtonText}>Preview PDF</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button"
-          style={[styles.submitButton, isBusy && styles.disabled]}
-          onPress={handleSubmit}
-          disabled={isBusy}
-        >
-          {isBusy ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text chrome style={styles.submitButtonText}>Submit Inspection</Text>
-          )}
-        </TouchableOpacity>
+        <View style={styles.actions}>
+          <AppButton title="Preview PDF" icon="file-eye-outline" variant="secondary" onPress={handlePreview} disabled={isBusy} />
+          <AppButton title="Submit Inspection" icon="send" variant="success" onPress={handleSubmit} isLoading={isBusy} />
+        </View>
       </>
     ) : null;
 
@@ -246,29 +252,45 @@ export default function InspectionView() {
       );
     }
 
+    const tab = (id: Tab, label: string, icon: IconName) => {
+      const isActive = activeTab === id;
+      return (
+        <TouchableOpacity
+          style={[styles.tab, isActive && styles.activeTab]}
+          onPress={() => setActiveTab(id)}
+          accessibilityRole="tab"
+          accessibilityLabel={label}
+          accessibilityState={{ selected: isActive }}
+        >
+          <Icon name={icon} size={26} color={isActive ? COLORS.primary : COLORS.textMuted} />
+          <Text chrome style={[styles.tabText, isActive && styles.activeTabText]}>
+            {label}
+          </Text>
+        </TouchableOpacity>
+      );
+    };
+
     return (
       <>
         <View style={styles.tabContainer}>
-          <TouchableOpacity
-            style={[styles.tab, activeTab === "checklist" && styles.activeTab]}
-            onPress={() => setActiveTab("checklist")}
-            accessibilityRole="tab"
-          >
-            <Text chrome style={[styles.tabText, activeTab === "checklist" && styles.activeTabText]}>
-              {checklistTitle}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.tab, activeTab === "signoff" && styles.activeTab]}
-            onPress={() => setActiveTab("signoff")}
-            accessibilityRole="tab"
-          >
-            <Text chrome style={[styles.tabText, activeTab === "signoff" && styles.activeTabText]}>Sign Off</Text>
-          </TouchableOpacity>
+          {tab("checklist", checklistTitle, "format-list-checks")}
+          {tab("signoff", "Sign Off", "draw-pen")}
         </View>
 
-        <KeyboardAwareScrollView style={styles.content}>
-          {activeTab === "checklist" ? renderChecklist() : renderSignOff()}
+        <KeyboardAwareScrollView style={styles.content} contentContainerStyle={styles.contentInner}>
+          {activeTab === "checklist" ? (
+            <>
+              {renderChecklist()}
+              <AppButton
+                title="Next: Sign Off"
+                icon="arrow-right"
+                onPress={() => setActiveTab("signoff")}
+                style={styles.nextButton}
+              />
+            </>
+          ) : (
+            renderSignOff()
+          )}
         </KeyboardAwareScrollView>
       </>
     );
@@ -286,7 +308,9 @@ export default function InspectionView() {
         renderForm()
       ) : (
         <View style={styles.empty}>
+          <Icon name="clipboard-arrow-up-outline" size={72} color={COLORS.primary} />
           <Text style={styles.emptyText}>Choose the kind of inspection you need to complete.</Text>
+          <Text style={styles.emptyHint}>Tap the box above to pick a form.</Text>
         </View>
       )}
     </View>
@@ -294,66 +318,53 @@ export default function InspectionView() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f5f5f5" },
+  container: { flex: 1, backgroundColor: COLORS.background },
   pickerArea: { padding: SPACING.lg },
   tabContainer: {
     flexDirection: "row",
-    backgroundColor: "#fff",
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: "#e0e0e0",
+    borderBottomColor: COLORS.border,
   },
   tab: {
     flex: 1,
-    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: "row",
+    gap: 8,
+    minHeight: MIN_TOUCH_TARGET + 16,
     justifyContent: "center",
-    paddingVertical: 16,
     alignItems: "center",
-    borderBottomWidth: 3,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderBottomWidth: 4,
     borderBottomColor: "transparent",
   },
-  activeTab: { borderBottomColor: "#007AFF" },
-  tabText: { fontSize: 17, color: "#666", fontWeight: "600" },
-  activeTabText: { color: "#007AFF" },
-  content: { flex: 1, padding: SPACING.lg },
+  activeTab: { borderBottomColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  tabText: { fontSize: FONT.body, color: COLORS.textMuted, fontWeight: "700", flexShrink: 1 },
+  activeTabText: { color: COLORS.primary },
+  content: { flex: 1 },
+  contentInner: { paddingTop: SPACING.lg },
   // Wide windows: checklist and sign-off side by side, each scrolling on its own.
   panes: { flex: 1, flexDirection: "row", gap: SPACING.lg, paddingHorizontal: SPACING.lg },
   pane: { flex: 1, minWidth: 0 },
-  paneTitle: { fontSize: 18, fontWeight: "bold", color: COLORS.primary, paddingVertical: SPACING.sm },
+  paneTitle: { fontSize: FONT.heading, fontWeight: "800", color: COLORS.primary, paddingVertical: SPACING.sm },
   paneScroll: { flex: 1 },
-  formTitle: { fontSize: 14, color: "#666", marginBottom: 12 },
-  sectionTitle: { fontSize: 22, fontWeight: "bold", color: "#333", marginVertical: 12 },
+  formTitle: { fontSize: FONT.small, fontWeight: "700", color: COLORS.textMuted, marginBottom: 14 },
+  sectionTitle: { fontSize: FONT.heading, fontWeight: "800", color: COLORS.text, marginTop: 16, marginBottom: 12 },
+  hint: { fontSize: FONT.small, color: COLORS.textMuted, marginTop: -6, marginBottom: 10 },
   input: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 17,
-    color: "#222",
+    minHeight: INPUT_HEIGHT,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: FONT.input,
+    color: COLORS.text,
   },
-  previewButton: {
-    marginTop: 24,
-    minHeight: 52,
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#007AFF",
-    borderRadius: 10,
-    padding: 16,
-    alignItems: "center",
-    backgroundColor: "#fff",
-  },
-  previewButtonText: { color: "#007AFF", fontSize: 18, fontWeight: "600" },
-  submitButton: {
-    marginTop: 12,
-    minHeight: 52,
-    justifyContent: "center",
-    backgroundColor: "#34C759",
-    borderRadius: 10,
-    padding: 16,
-    alignItems: "center",
-  },
-  submitButtonText: { color: "#fff", fontSize: 18, fontWeight: "bold" },
-  disabled: { opacity: 0.6 },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 30 },
-  emptyText: { fontSize: 17, color: "#777", textAlign: "center" },
+  actions: { marginTop: 28, gap: 14 },
+  nextButton: { marginTop: 8 },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 30, gap: 12 },
+  emptyText: { fontSize: FONT.heading, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+  emptyHint: { fontSize: FONT.body, color: COLORS.textMuted, textAlign: "center" },
 });

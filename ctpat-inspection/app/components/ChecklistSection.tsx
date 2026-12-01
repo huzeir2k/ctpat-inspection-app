@@ -1,7 +1,9 @@
 import React from 'react';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import Text from './AppText';
+import Icon from './Icon';
 import { ChecklistItem } from '../models/InspectionForm';
+import { COLORS, FONT, RADIUS } from '../models/theme';
 
 interface ChecklistSectionProps {
   items: ChecklistItem[];
@@ -24,7 +26,7 @@ export default function ChecklistSection({ items, checked, onToggle }: Checklist
             accessibilityState={{ checked: isChecked }}
           >
             <View style={[styles.box, isChecked && styles.boxChecked]}>
-              {isChecked && <Text style={styles.tick}>✓</Text>}
+              {isChecked && <Icon name="check-bold" size={28} color="#fff" />}
             </View>
             <View style={styles.text}>
               <Text style={styles.label}>
@@ -43,29 +45,30 @@ const styles = StyleSheet.create({
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fff',
-    borderRadius: 10,
-    minHeight: 56,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#e0e0e0',
-  },
-  itemChecked: { borderColor: '#34C759', backgroundColor: '#F2FBF5' },
-  box: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS,
+    minHeight: 72,
+    padding: 16,
+    marginBottom: 12,
     borderWidth: 2,
-    borderColor: '#999',
+    borderColor: COLORS.border,
+  },
+  itemChecked: { borderColor: COLORS.success, backgroundColor: COLORS.successSoft },
+  // The whole row is the tap target; the box shows the state at a glance.
+  box: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    borderWidth: 3,
+    borderColor: COLORS.textMuted,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 16,
     flexShrink: 0,
   },
-  boxChecked: { backgroundColor: '#34C759', borderColor: '#34C759' },
-  tick: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+  boxChecked: { backgroundColor: COLORS.success, borderColor: COLORS.success },
   text: { flex: 1 },
-  label: { fontSize: 17, fontWeight: '600', color: '#222' },
-  description: { fontSize: 14, color: '#666', marginTop: 2 },
+  label: { fontSize: FONT.body + 1, fontWeight: '700', color: COLORS.text },
+  description: { fontSize: FONT.small, color: COLORS.textMuted, marginTop: 4 },
 });

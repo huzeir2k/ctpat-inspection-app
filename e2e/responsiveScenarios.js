@@ -152,7 +152,7 @@ const signedInScreens = async (browser, size, accessToken) => {
 
   await page.goBack();
   await visible(page.getByText('Settings', { exact: true })).click();
-  await visible(page.getByRole('heading', { name: 'Settings' })).waitFor();
+  await visible(page.getByRole('heading', { name: 'Settings', exact: true })).waitFor();
   await checkLayout(page, size, 'settings');
   await context.close();
 };
