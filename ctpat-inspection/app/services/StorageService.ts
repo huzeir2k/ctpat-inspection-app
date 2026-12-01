@@ -11,6 +11,7 @@ export interface HistoryEntry {
   summaryId: string;
   freightBillNumber?: string;
   printName?: string;
+  companyName?: string;
   date?: string;
   time?: string;
   completedAt: string;

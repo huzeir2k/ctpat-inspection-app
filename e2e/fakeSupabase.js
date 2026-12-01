@@ -88,6 +88,14 @@ const createFakeSupabase = ({ signToken }) => {
     },
 
     'POST /auth/v1/token': (body, send, url) => {
+      if (url.searchParams.get('grant_type') === 'refresh_token') {
+        // Renewing an expired sign-in. The test sessions use 'e2e-refresh' or e2e-refresh-<id>.
+        log.push('refresh');
+        const token = String(body.refresh_token || '');
+        const user = [...users.values()].find((u) => token === 'e2e-refresh' ? u.id === USER_ID : token === `e2e-refresh-${u.id}`);
+        if (!user) return send(400, { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' });
+        return send(200, sessionFor(user));
+      }
       if (url.searchParams.get('grant_type') !== 'password') return send(400, { error_code: 'unsupported_grant_type' });
       const user = users.get(String(body.email || '').toLowerCase());
       if (!user || user.password !== body.password) {

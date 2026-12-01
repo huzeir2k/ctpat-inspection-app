@@ -35,6 +35,7 @@ export default function HistoryView() {
         summaryId: item.summaryId,
         freightBillNumber: item.freightBillNumber,
         printName: item.printName,
+        companyName: item.companyName,
         date: item.date,
         time: item.time,
         completedAt: item.createdAt,
@@ -185,6 +186,12 @@ export default function HistoryView() {
                     <Text style={styles.label}>Inspector:</Text>
                     <Text style={styles.value}>{inspection.printName}</Text>
                   </View>
+                  {inspection.companyName ? (
+                    <View style={styles.detailRow}>
+                      <Text style={styles.label}>Company:</Text>
+                      <Text style={styles.value}>{inspection.companyName}</Text>
+                    </View>
+                  ) : null}
                   <View style={styles.detailRow}>
                     <Text style={styles.label}>Submitted:</Text>
                     <Text style={styles.value}>{new Date(inspection.completedAt).toLocaleString()}</Text>

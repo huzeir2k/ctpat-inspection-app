@@ -4,13 +4,12 @@ import * as Linking from 'expo-linking';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
+import StatusToast from './components/StatusToast';
 import ApiService from './services/ApiService';
 import OutboxService from './services/OutboxService';
+import SettingsService from './services/SettingsService';
 import SupabaseAuthService from './services/SupabaseAuthService';
-
-const SETTINGS_STORAGE_KEY = 'ctpat_app_settings';
 
 // Keep the native splash screen up until we know whether someone is signed in, so the
 // home screen never flashes before the login screen.
@@ -18,15 +17,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 /** Applies a user-configured backend URL (Settings screen), if one was saved. */
 const loadBackendUrlOverride = async () => {
-  try {
-    const savedSettings = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);
-    const backendUrl = savedSettings ? JSON.parse(savedSettings).backendUrl : null;
-    if (backendUrl) {
-      ApiService.setBaseUrl(backendUrl);
-    }
-  } catch (error) {
-    console.warn('Could not load backend URL override:', error);
-  }
+  const { backendUrl } = await SettingsService.load();
+  if (backendUrl) ApiService.setBaseUrl(backendUrl);
 };
 
 /**
@@ -161,6 +153,8 @@ export default function RootLayout() {
           <Stack.Screen name="auth-callback" />
         </Stack.Protected>
       </Stack>
+      {/* Says what happened to inspections sent in the background. */}
+      {canUseApp && <StatusToast />}
     </>
   );
 }

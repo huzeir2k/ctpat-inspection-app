@@ -49,13 +49,15 @@ const startServers = async () => {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     throw new Error('e2e/dist is missing. Run: npm run build-web');
   }
+  const reports = [];
   const Inspection = createFakeInspectionModel();
   const storage = createFakeStorage();
   const service = createInspectionService({
     Inspection,
     storage,
     pdfFiller,
-    emailer: { sendInspectionReport: async ({ to }) => ({ messageId: 'e2e', recipient: to }) },
+    // Report emails the backend would send, recorded instead.
+    emailer: { sendInspectionReport: async ({ to, inspection }) => (reports.push({ to, inspection }), { messageId: 'e2e', recipient: to }) },
     getForm,
     logger: { error() {} },
   });
@@ -94,6 +96,7 @@ const startServers = async () => {
     accessToken,
     supabase,
     notices,
+    reports,
     close: () => Promise.all([api, web, auth].map((server) => new Promise((resolve) => server.close(resolve)))),
   };
 };

@@ -8,7 +8,7 @@
 import 'react-native-get-random-values';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient, Session } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError, Session } from '@supabase/supabase-js';
 import * as aesjs from 'aes-js';
 import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
@@ -82,9 +82,20 @@ if (!supabaseUrl || !supabaseAnonKey) {
 const authStorage =
   typeof window === 'undefined' ? undefined : Platform.OS === 'web' ? AsyncStorage : new LargeSecureStore();
 
+// Supabase's own default key, spelled out so getSession() can read the stored sign-in
+// directly when the phone is offline (see there). Same value as before: nobody is signed out.
+const storageKey = (() => {
+  try {
+    return `sb-${new URL(supabaseUrl || '').hostname.split('.')[0]}-auth-token`;
+  } catch {
+    return 'sb-auth-token';
+  }
+})();
+
 export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '', {
   auth: {
     storage: authStorage,
+    storageKey,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
@@ -355,10 +366,26 @@ class SupabaseAuthService {
   async getSession(): Promise<Session | null> {
     const { data, error } = await supabase.auth.getSession();
     if (error) {
+      // The sign-in token lasts an hour. Without signal Supabase cannot renew it and reports
+      // no session, although the sign-in is still stored and will renew once online. Use the
+      // stored one so an inspector without signal is not sent to the sign-in screen.
+      if (isAuthRetryableFetchError(error)) return this.getStoredSession();
       console.error('Error retrieving Supabase session:', error);
       return null;
     }
     return data.session;
+  }
+
+  /** The sign-in saved on the device, without renewing it (null if there is none). */
+  private async getStoredSession(): Promise<Session | null> {
+    try {
+      const raw = await authStorage?.getItem(storageKey);
+      const stored = raw ? (JSON.parse(raw) as Session) : null;
+      return stored?.user?.id && stored.refresh_token ? stored : null;
+    } catch (error) {
+      console.error('Could not read the stored sign-in:', error);
+      return null;
+    }
   }
 
   /**
@@ -376,8 +403,15 @@ class SupabaseAuthService {
   private listenToSupabase() {
     if (this.isListening) return;
     this.isListening = true;
-    supabase.auth.onAuthStateChange((_event, session) => {
-      if (!this.isHoldingSessionEvents) this.notify(session);
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (this.isHoldingSessionEvents) return;
+      // At start-up without signal Supabase reports "no session" when it cannot renew an
+      // expired token, although the sign-in is kept. Only a real sign-out ends the session.
+      if (!session && event !== 'SIGNED_OUT') {
+        this.getSession().then((stored) => this.notify(stored));
+        return;
+      }
+      this.notify(session);
     });
   }
 

@@ -15,7 +15,7 @@ const { validateSubmission } = require('../validators/submissionValidator');
 const DUPLICATE_KEY_ERROR = 11000;
 
 // Fields shown in the history list; signatures and full answers are left out.
-const LIST_PROJECTION = 'inspectionId formId templateVersion summaryId createdAt values.freightBillNumber values.printName values.date values.time';
+const LIST_PROJECTION = 'inspectionId formId templateVersion summaryId companyName createdAt values.freightBillNumber values.printName values.date values.time';
 
 const isAllowedRecipient = (email, allowedDomains) =>
   allowedDomains.length === 0 || allowedDomains.includes(email.split('@').pop());
@@ -91,6 +91,7 @@ const createInspectionService = ({
           summaryId: answers[form.primaryIdKey],
           checklist: form.checklist.map(({ id, label }) => ({ id, label, checked: data.checklist[id] })),
           values: answers,
+          ...(data.companyName && { companyName: data.companyName }),
           signatures,
           pdfStoragePath,
           idempotencyKey,

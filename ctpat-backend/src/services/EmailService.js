@@ -60,6 +60,7 @@ const sendInspectionReport = async ({ to, form, inspection, pdf, transporter = g
   const { values } = inspection;
   const freightBill = freightBillOf(inspection);
   const summary = [
+    ...(inspection.companyName ? [['Company', inspection.companyName]] : []),
     ['Form', form.label],
     ...(freightBill ? [['Freight Bill', freightBill]] : []),
     ['Reference', inspection.summaryId],
@@ -70,7 +71,9 @@ const sendInspectionReport = async ({ to, form, inspection, pdf, transporter = g
   const info = await transporter.sendMail({
     from: process.env.EMAIL_FROM || process.env.SMTP_USER || 'noreply@ctpat-inspections.app',
     to,
-    subject: `CTPAT ${form.label} Inspection - ${freightBill ? `Freight Bill ${freightBill}` : inspection.summaryId}`,
+    subject: `${inspection.companyName ? `${inspection.companyName} - ` : ''}CTPAT ${form.label} Inspection - ${
+      freightBill ? `Freight Bill ${freightBill}` : inspection.summaryId
+    }`,
     text: ['CTPAT Inspection Report', '', ...summary.map(([k, v]) => `${k}: ${v}`)].join('\n'),
     html: `<h2>CTPAT Inspection Report</h2><ul>${summary
       .map(([k, v]) => `<li><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</li>`)

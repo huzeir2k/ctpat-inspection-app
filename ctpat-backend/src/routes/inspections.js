@@ -18,6 +18,7 @@ const toListItem = (doc) => ({
   formId: doc.formId,
   templateVersion: doc.templateVersion,
   summaryId: doc.summaryId,
+  companyName: doc.companyName,
   freightBillNumber: doc.values?.freightBillNumber,
   createdAt: doc.createdAt,
   printName: doc.values?.printName,

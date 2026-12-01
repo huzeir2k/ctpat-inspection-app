@@ -267,6 +267,114 @@ const offlineScenario = async (page, servers) => {
   console.log('ok  offline: kept without signal, sent when it returned, survived a reload, "Send now" works, no duplicates');
 };
 
+/**
+ * The sign-in token lasts an hour and cannot be renewed without signal. An inspector who
+ * opens the app offline after that must still get in and be able to queue an inspection.
+ */
+const expiredOfflineScenario = async (browser, servers) => {
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  await context.addInitScript(sessionScript(servers.accessToken, { expired: true }));
+  await context.addInitScript(screenWatcher());
+  const page = await context.newPage();
+  // No signal for Supabase: renewing the token fails like it does on a phone without signal.
+  await page.route('**/auth/v1/token**', (route) => route.abort('internetdisconnected'));
+
+  const form = listForms()[0];
+  await fillWithFreightBill(page, form, 'FB-EXPIRED-1');
+  assert.equal((await seen(page)).login, false, 'an expired sign-in without signal does not send the inspector to sign in');
+
+  await context.setOffline(true);
+  await page.getByText('Submit Inspection', { exact: true }).click();
+  await page.getByText(`Checklist (0/${form.checklist.length})`).waitFor();
+  assert.equal(await outboxLength(page), 1, 'queued although the token had expired');
+
+  // Signal returns: the sign-in is renewed and the inspection sent.
+  await page.unroute('**/auth/v1/token**');
+  const sent = page.waitForResponse(isCreate);
+  await context.setOffline(false);
+  assert.equal((await sent).status(), 201, 'sent once the connection returned');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('ctpat_outbox') || '[]').length === 0);
+  assert.equal(servers.Inspection.store.at(-1).values.freightBillNumber, 'FB-EXPIRED-1');
+  console.log('ok  expired sign-in without signal: still signed in, inspection queued, sent when the signal returned');
+  await context.close();
+};
+
+/**
+ * Settings: the default report email and inspector name fill in each new inspection, the
+ * company name travels with it, and "Sending updates" controls the message shown when an
+ * inspection queued without signal is sent.
+ */
+const settingsScenario = async (browser, servers) => {
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  await context.addInitScript(sessionScript(servers.accessToken));
+  const page = await context.newPage();
+  const form = listForms()[0];
+  const nameFields = form.fields.filter((f) => f.type === 'text' && f.key.endsWith('Name'));
+  const input = (field) => labelOf(page, field).locator('xpath=following-sibling::input[1]');
+  const toast = page.getByTestId('status-toast');
+
+  await page.goto(`${APP}/settings`);
+  await page.getByPlaceholder('Enter your full name').fill('  Maria Gonzalez ');
+  await page.getByPlaceholder('Enter company name').fill('ACME Trucking');
+  await page.getByText('Save Inspector Information', { exact: true }).click();
+  await page.getByText('Add Email', { exact: true }).click();
+  await page.getByPlaceholder('example@ctpat.gov').fill('dispatch@example.com');
+  await page.getByText('Save Email', { exact: true }).click();
+  await page.getByText('Current Email').waitFor();
+
+  // A new inspection starts with them filled in.
+  await page.goto(APP);
+  await page.getByText('Start Inspection', { exact: true }).click();
+  await chooseForm(page, form);
+  await page.getByText('Sign Off', { exact: true }).click();
+  assert.equal(await page.getByLabel('Email report to').inputValue(), 'dispatch@example.com', 'default report email filled in');
+  assert.ok(nameFields.length > 0, `${form.id} has name fields`);
+  for (const field of nameFields) {
+    assert.equal(await input(field).inputValue(), 'Maria Gonzalez', `${field.key} filled in with the inspector name`);
+  }
+  await page.getByText(`Checklist (0/${form.checklist.length})`).click();
+  await tickChecklist(page, form);
+  await fillSignoff(page, form);
+  const reportsBefore = servers.reports.length;
+  const emailed = page.waitForResponse((r) => r.url().includes('/api/inspections/') && r.url().endsWith('/send-email'));
+  const response = await submit(page);
+  assert.equal(response.status(), 201);
+  assert.ok((await emailed).ok(), 'report email request accepted');
+  assert.equal(servers.reports.length, reportsBefore + 1);
+  assert.equal(servers.Inspection.store.at(-1).companyName, 'ACME Trucking', 'company name stored with the inspection');
+  assert.equal(servers.reports.at(-1).to, 'dispatch@example.com', 'report emailed to the default address');
+  assert.equal(servers.reports.at(-1).inspection.companyName, 'ACME Trucking', 'company name reaches the email');
+  assert.equal(await toast.count(), 0, 'no banner for an inspection the submit screen already reported');
+
+  // Sent in the background after the signal returns: a banner says so.
+  const sendLater = async (freightBill) => {
+    await fillWithFreightBill(page, form, freightBill);
+    await page.context().setOffline(true);
+    await page.getByText('Submit Inspection', { exact: true }).click();
+    await page.getByText(`Checklist (0/${form.checklist.length})`).waitFor();
+    const sent = page.waitForResponse(isCreate);
+    await page.context().setOffline(false);
+    await sent;
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('ctpat_outbox') || '[]').length === 0);
+  };
+  await sendLater('FB-TOAST-1');
+  await toast.getByText('Freight bill FB-TOAST-1 was sent and emailed to dispatch@example.com.').waitFor();
+  await page.screenshot({ path: path.join(SCREENSHOTS, 'status-toast.png') });
+  await toast.getByLabel('Dismiss message').click();
+  await toast.waitFor({ state: 'detached' });
+
+  // "Sending updates" off: sent just the same, but quietly.
+  await page.goto(`${APP}/settings`);
+  await page.getByRole('switch', { name: 'Sending updates' }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('ctpat_app_settings') || '{}').notificationsEnabled === false);
+  await sendLater('FB-TOAST-2');
+  await page.waitForTimeout(500);
+  assert.equal(await toast.count(), 0, 'no banner when sending updates are turned off');
+  assert.equal(servers.Inspection.store.at(-1).values.freightBillNumber, 'FB-TOAST-2');
+  console.log('ok  settings: report email and inspector name filled in, company name sent, sending updates shown and switched off');
+  await context.close();
+};
+
 // ---------------------------------------------------------------------------
 
 const run = async () => {
@@ -331,6 +439,8 @@ const run = async () => {
     console.log('ok  history shows all five inspections with their freight bill numbers');
 
     await offlineScenario(page, servers);
+    await expiredOfflineScenario(browser, servers);
+    await settingsScenario(browser, servers);
 
     await responsiveScenarios(browser, servers.accessToken);
     await linkScenarios(browser, servers);

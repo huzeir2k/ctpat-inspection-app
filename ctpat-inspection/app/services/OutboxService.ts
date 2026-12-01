@@ -57,6 +57,18 @@ const writeStored = async (items: OutboxItem[]): Promise<void> => {
 
 type Listener = (items: OutboxItem[]) => void;
 
+/**
+ * What happened while sending, for the in-app messages:
+ * back_online: there was no signal (or no server) before; now the waiting items are being sent.
+ * sent: an item reached the server, and its email went out if it had one.
+ * needs_attention: an item stopped and needs the user (see History).
+ */
+export type OutboxEvent =
+  | { type: 'back_online'; count: number }
+  | { type: 'sent'; item: OutboxItem }
+  | { type: 'needs_attention'; item: OutboxItem };
+type EventListener = (event: OutboxEvent) => void;
+
 export interface SentInspection {
   inspectionId: string;
   summaryId: string;
@@ -71,6 +83,11 @@ class OutboxService {
   private flushAgain = false;
   // Items sent during this app session, so the submit screen can show the result.
   private sent = new Map<string, SentInspection>();
+  private eventListeners = new Set<EventListener>();
+  // True after a send found no signal or no server, until one gets through.
+  private waitingForSignal = false;
+  // Items whose result the submit screen is showing itself, so no second message appears.
+  private reportedElsewhere = new Set<string>();
 
   /** The queue, read from storage once and then kept in memory. */
   async getItems(): Promise<OutboxItem[]> {
@@ -90,6 +107,25 @@ class OutboxService {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /** Listens to sends finishing, the signal returning and items needing attention. */
+  onEvent(listener: EventListener): () => void {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
+  }
+
+  private emit(event: OutboxEvent): void {
+    if (event.type !== 'back_online' && this.reportedElsewhere.has(event.item.id)) return;
+    this.eventListeners.forEach((listener) => {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error('Outbox event listener failed:', error);
+      }
+    });
   }
 
   /**
@@ -139,7 +175,14 @@ class OutboxService {
    * Sends every pending item of the signed-in account, oldest first. Safe to call often:
    * if a send is already running, it runs once more when it finishes instead of twice at once.
    */
-  flush(): Promise<void> {
+  flush(options: { reportingOn?: string } = {}): Promise<void> {
+    // The submit screen tells the inspector itself how its own inspection went.
+    const { reportingOn } = options;
+    if (reportingOn) {
+      this.reportedElsewhere.add(reportingOn);
+      const done = this.flush();
+      return done.finally(() => this.reportedElsewhere.delete(reportingOn));
+    }
     if (this.flushing) {
       this.flushAgain = true;
       return this.flushing;
@@ -164,7 +207,10 @@ class OutboxService {
 
     // refresh(), not fetch(): fetch() can return a cached answer from before the signal changed.
     const network = await NetInfo.refresh();
-    if (network.isConnected === false) return;
+    if (network.isConnected === false) {
+      this.waitingForSignal = true;
+      return;
+    }
 
     // Reading the session renews the sign-in token if it expired while the phone was offline.
     const session = await SupabaseAuthService.getSession();
@@ -174,17 +220,26 @@ class OutboxService {
     const mine = (await this.getItems()).filter(
       (item) => item.status === 'pending' && item.userId === session.user.id
     );
+    const announced = mine.filter((item) => !this.reportedElsewhere.has(item.id));
+    if (this.waitingForSignal && announced.length > 0) this.emit({ type: 'back_online', count: announced.length });
 
     for (const queued of mine) {
       const { item, result } = await sendItem(queued, ApiService);
 
       if (result === 'sent') {
+        this.waitingForSignal = false;
         await this.finish(item);
+        this.emit({ type: 'sent', item });
         continue;
       }
 
       await this.update((items) => items.map((existing) => (existing.id === item.id ? item : existing)));
+      if (result === 'rejected') {
+        this.waitingForSignal = false;
+        this.emit({ type: 'needs_attention', item });
+      }
       // Offline, server down or sign-in refused: the next items would fail the same way.
+      if (result === 'retry') this.waitingForSignal = true;
       if (result === 'retry' || result === 'signed_out') return;
     }
   }
@@ -200,6 +255,7 @@ class OutboxService {
       summaryId: item.summaryId!,
       freightBillNumber: item.summary.freightBillNumber,
       printName: item.summary.printName,
+      companyName: (item.submission as { companyName?: string }).companyName,
       date: item.summary.date,
       time: item.summary.time,
       completedAt: new Date().toISOString(),

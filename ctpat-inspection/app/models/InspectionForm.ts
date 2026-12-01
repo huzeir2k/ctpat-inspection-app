@@ -78,12 +78,35 @@ export const formatTime = (now: Date): string => {
   return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 };
 
-export const createEmptyDraft = (form: FormDefinition, now: Date = new Date()): InspectionDraft => ({
-  formId: form.id,
-  checklist: Object.fromEntries(form.checklist.map((item) => [item.id, false])),
-  values: { date: formatDate(now), time: formatTime(now) },
-  recipientEmail: '',
-});
+/** What a new inspection starts with, from the app's settings. */
+export interface DraftDefaults {
+  recipientEmail?: string;
+  /** Goes into every name line of the form ("Print Name", "Seal verified by"). */
+  inspectorName?: string;
+}
+
+/** The text fields that hold a person's name, such as printName and sealVerifiedByName. */
+export const isNameField = (field: FormField): boolean => field.type === 'text' && field.key.endsWith('Name');
+
+export const createEmptyDraft = (
+  form: FormDefinition,
+  now: Date = new Date(),
+  defaults: DraftDefaults = {}
+): InspectionDraft => {
+  const values: Record<string, FieldValue> = { date: formatDate(now), time: formatTime(now) };
+  const name = defaults.inspectorName?.trim();
+  if (name) {
+    for (const field of form.fields) {
+      if (isNameField(field)) values[field.key] = field.maxLength ? name.slice(0, field.maxLength) : name;
+    }
+  }
+  return {
+    formId: form.id,
+    checklist: Object.fromEntries(form.checklist.map((item) => [item.id, false])),
+    values,
+    recipientEmail: defaults.recipientEmail?.trim() ?? '',
+  };
+};
 
 /** Whether a field applies given the answers so far (e.g. Cross-Dock direction). */
 export const isFieldVisible = (field: FormField, values: Record<string, FieldValue>): boolean =>

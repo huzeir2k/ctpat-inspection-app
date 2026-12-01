@@ -16,6 +16,8 @@ const TIME_FORMAT = /^([01]\d|2[0-3]):[0-5]\d$/;
 // Base64 characters (not bytes) allowed per signature image (about 450 KB).
 const MAX_SIGNATURE_IMAGE_LENGTH = 600000;
 const MAX_TYPED_SIGNATURE_LENGTH = 40;
+// The inspector's company, from the app's settings. Shown in the email, not on the form.
+const COMPANY_NAME_MAX_LENGTH = 60;
 
 const isRealDate = (value, helpers) => {
   const [month, day, year] = value.split('/').map(Number);
@@ -101,6 +103,7 @@ const buildSchema = (form, { complete }) => {
     }),
     checklist: Joi.object(checklistKeys).required(),
     values: Joi.object(valueKeys).required(),
+    companyName: Joi.string().trim().max(COMPANY_NAME_MAX_LENGTH).pattern(PRINTABLE_LATIN1).allow('').optional().label('Company name'),
   });
 };
 
@@ -129,7 +132,7 @@ const getSchema = (form, complete) => {
  * @param {object} body - Request body.
  * @param {{complete?: boolean}} options - complete=true (default) requires every
  *   checklist item and field; complete=false allows a partial preview.
- * @returns {{checklist: object, values: object}} Sanitised data.
+ * @returns {{checklist: object, values: object, companyName?: string}} Sanitised data.
  * @throws {APIError} 400 listing every problem found.
  */
 const validateSubmission = (form, body, { complete = true } = {}) => {
@@ -143,7 +146,11 @@ const validateSubmission = (form, body, { complete = true } = {}) => {
     const details = error.details.map((d) => d.message);
     throw new APIError(`Validation failed: ${details.join('; ')}`, 400, details);
   }
-  return { checklist: value.checklist, values: value.values };
+  return {
+    checklist: value.checklist,
+    values: value.values,
+    ...(value.companyName && { companyName: value.companyName }),
+  };
 };
 
 module.exports = { validateSubmission };

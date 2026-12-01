@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { Alert, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import Text from "../components/AppText";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import SettingsService, { AppSettings, DEFAULT_SETTINGS } from "../services/SettingsService";
 import AppHeader from "../components/AppHeader";
 import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING } from "../models/theme";
 import AppButton from "../components/AppButton";
@@ -11,30 +12,10 @@ import KeyboardAwareScrollView from "../components/KeyboardAwareScrollView";
 import ApiService from "../services/ApiService";
 import SupabaseAuthService from "../services/SupabaseAuthService";
 
-interface SettingsData {
-  appVersion: string;
-  autoSave: boolean;
-  notificationsEnabled: boolean;
-  ctpatReceiverEmail: string;
-  companyName: string;
-  inspectorName: string;
-  backendUrl?: string;
-}
-
-const DEFAULT_SETTINGS: SettingsData = {
-  appVersion: "1.0.0",
-  autoSave: true,
-  notificationsEnabled: true,
-  ctpatReceiverEmail: "",
-  companyName: "",
-  inspectorName: "",
-  backendUrl: "",
-};
-
-const SETTINGS_STORAGE_KEY = "ctpat_app_settings";
+const APP_VERSION = "1.0.0";
 
 export default function SettingsView() {
-  const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [isSaving, setIsSaving] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -51,14 +32,7 @@ export default function SettingsView() {
   );
 
   const loadSettings = async () => {
-    try {
-      const savedSettings = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);
-      if (savedSettings) {
-        setSettings(JSON.parse(savedSettings));
-      }
-    } catch (error) {
-      console.error("Error loading settings:", error);
-    }
+    setSettings(await SettingsService.load());
   };
 
   const loadAuthInfo = async () => {
@@ -95,8 +69,15 @@ export default function SettingsView() {
   const saveSettings = async () => {
     setIsSaving(true);
     try {
-      await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-      Alert.alert("Success", "Settings saved successfully!");
+      // Typed values are saved trimmed, as they will be used on the forms.
+      setSettings(
+        await SettingsService.update({
+          ctpatReceiverEmail: settings.ctpatReceiverEmail.trim(),
+          inspectorName: settings.inspectorName.trim(),
+          companyName: settings.companyName.trim(),
+        })
+      );
+      Alert.alert("Saved", "New inspections will use these details.");
       setEditingEmail(false);
     } catch (error) {
       Alert.alert("Error", "Failed to save settings. Please try again.");
@@ -106,8 +87,8 @@ export default function SettingsView() {
     }
   };
 
-  const handleSettingChange = (key: keyof SettingsData, value: any) => {
-    setSettings({ ...settings, [key]: value });
+  const handleSettingChange = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
+    setSettings((current) => ({ ...current, [key]: value }));
   };
 
   const handleSaveBackendUrl = async () => {
@@ -123,9 +104,7 @@ export default function SettingsView() {
 
     try {
       ApiService.setBaseUrl(url);
-      const updated = { ...settings, backendUrl: url };
-      setSettings(updated);
-      await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(updated));
+      setSettings(await SettingsService.update({ backendUrl: url }));
       await checkBackendStatus();
       Alert.alert("Success", "Backend URL updated");
     } catch (error) {
@@ -137,9 +116,7 @@ export default function SettingsView() {
     try {
       const defaultUrl = ApiService.getDefaultBaseUrl();
       ApiService.setBaseUrl(defaultUrl);
-      const updated = { ...settings, backendUrl: "" };
-      setSettings(updated);
-      await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(updated));
+      setSettings(await SettingsService.update({ backendUrl: "" }));
       await checkBackendStatus();
       Alert.alert("Success", `Backend URL reset to default (${defaultUrl})`);
     } catch (error) {
@@ -153,12 +130,9 @@ export default function SettingsView() {
   };
 
   const handleSaveEmail = () => {
-    if (!settings.ctpatReceiverEmail) {
-      Alert.alert("Error", "Please enter an email address");
-      return;
-    }
-
-    if (!validateEmail(settings.ctpatReceiverEmail)) {
+    // Empty is allowed: then every inspection asks for the address.
+    const email = settings.ctpatReceiverEmail.trim();
+    if (email && !validateEmail(email)) {
       Alert.alert("Error", "Please enter a valid email address");
       return;
     }
@@ -177,6 +151,7 @@ export default function SettingsView() {
           onPress: async () => {
             try {
               await AsyncStorage.clear();
+              SettingsService.reset();
               await SupabaseAuthService.signOut();
               Alert.alert("Success", "App data cleared. Please restart the app.");
             } catch (error) {
@@ -214,7 +189,19 @@ export default function SettingsView() {
     }
   };
 
-  const toggleRow = (key: "autoSave" | "notificationsEnabled", label: string, description: string) => (
+  // A switch takes effect at once; there is no Save button for it.
+  const handleToggle = async (key: "notificationsEnabled", value: boolean) => {
+    handleSettingChange(key, value);
+    try {
+      await SettingsService.update({ [key]: value });
+    } catch (error) {
+      console.error("Could not save the setting:", error);
+      handleSettingChange(key, !value);
+      Alert.alert("Error", "Could not save the setting. Please try again.");
+    }
+  };
+
+  const toggleRow = (key: "notificationsEnabled", label: string, description: string) => (
     <View style={styles.settingItem}>
       <View style={styles.settingTextContainer}>
         <Text style={styles.settingLabel}>{label}</Text>
@@ -222,7 +209,7 @@ export default function SettingsView() {
       </View>
       <Switch
         value={settings[key]}
-        onValueChange={(value) => handleSettingChange(key, value)}
+        onValueChange={(value) => handleToggle(key, value)}
         trackColor={{ false: COLORS.border, true: COLORS.success }}
         thumbColor="#fff"
         accessibilityLabel={label}
@@ -273,9 +260,11 @@ export default function SettingsView() {
 
           <View style={styles.formGroup}>
             <Text style={styles.label}>Inspector Name</Text>
+            <Text style={styles.settingDescription}>Filled in on the name lines of every new inspection.</Text>
             <TextInput
               style={styles.input}
               placeholder="Enter your full name"
+              autoCapitalize="words"
               placeholderTextColor={COLORS.textMuted}
               value={settings.inspectorName}
               onChangeText={(text) => handleSettingChange("inspectorName", text)}
@@ -284,6 +273,7 @@ export default function SettingsView() {
 
           <View style={styles.formGroup}>
             <Text style={styles.label}>Company Name</Text>
+            <Text style={styles.settingDescription}>Shown in the report email and in history.</Text>
             <TextInput
               style={styles.input}
               placeholder="Enter company name"
@@ -303,12 +293,15 @@ export default function SettingsView() {
 
         {/* CTPAT Email Configuration */}
         <View style={styles.section}>
-          <SectionTitle icon="email-outline" title="CTPAT Recipient Email" />
+          <SectionTitle icon="email-outline" title="Default Report Email" />
+          <Text style={styles.settingDescription}>
+            Every new inspection is emailed here. You can still change it on each inspection.
+          </Text>
 
           {editingEmail ? (
             <>
               <View style={styles.formGroup}>
-                <Text style={styles.label}>CTPAT Receiver Email *</Text>
+                <Text style={styles.label}>Report email address</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="example@ctpat.gov"
@@ -338,7 +331,7 @@ export default function SettingsView() {
                   <Text style={styles.userEmail}>{settings.ctpatReceiverEmail}</Text>
                 </>
               ) : (
-                <Text style={styles.settingDescription}>No email configured</Text>
+                <Text style={styles.settingDescription}>None set: each inspection asks for the address.</Text>
               )}
               <AppButton
                 title={settings.ctpatReceiverEmail ? "Edit Email" : "Add Email"}
@@ -353,8 +346,15 @@ export default function SettingsView() {
         {/* General Settings */}
         <View style={styles.section}>
           <SectionTitle icon="tune-variant" title="General Settings" />
-          {toggleRow("autoSave", "Auto Save Inspections", "Automatically save inspection data")}
-          {toggleRow("notificationsEnabled", "Enable Notifications", "Receive inspection reminders and alerts")}
+          {toggleRow(
+            "notificationsEnabled",
+            "Sending updates",
+            "Show a message when an inspection is sent or the signal returns. Problems are always shown."
+          )}
+          <View style={styles.noteRow}>
+            <Icon name="content-save-check-outline" size={26} color={COLORS.success} />
+            <Text style={styles.noteText}>Unfinished inspections are saved on this phone automatically.</Text>
+          </View>
         </View>
 
         {/* Advanced: only needed by whoever sets the app up, so it starts folded away. */}
@@ -407,7 +407,7 @@ export default function SettingsView() {
         <View style={styles.section}>
           <SectionTitle icon="information-outline" title="About" />
           <Text style={styles.aboutText}>CTPAT Inspection and Signoff App</Text>
-          <Text style={styles.settingDescription}>Version {settings.appVersion}</Text>
+          <Text style={styles.settingDescription}>Version {APP_VERSION}</Text>
           <Text style={styles.settingDescription}>
             This app helps streamline the CTPAT inspection process for trucks and trailers.
           </Text>
@@ -508,5 +508,14 @@ const styles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET + 8,
   },
   advanced: { gap: SPACING.md },
+  noteRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.md,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  noteText: { flex: 1, fontSize: FONT.small, color: COLORS.text },
   aboutText: { fontSize: FONT.body, fontWeight: "700", color: COLORS.text },
 });

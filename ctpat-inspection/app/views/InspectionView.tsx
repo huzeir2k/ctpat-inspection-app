@@ -12,6 +12,7 @@ import KeyboardAwareScrollView from "../components/KeyboardAwareScrollView";
 import useScreenSize from "../components/useScreenSize";
 import {
   FieldValue,
+  FormDefinition,
   FORMS,
   getFormById,
   getMissingItems,
@@ -25,9 +26,19 @@ import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING, WIDE_CON
 import EmailService from "../services/EmailService";
 import OutboxService from "../services/OutboxService";
 import PdfService from "../services/PdfService";
+import SettingsService from "../services/SettingsService";
 import StorageService from "../services/StorageService";
 
 type Tab = "checklist" | "signoff";
+
+/** A blank inspection, with the report email and inspector name from Settings filled in. */
+const newDraft = async (selected: FormDefinition) => {
+  const settings = await SettingsService.load();
+  return createEmptyDraft(selected, new Date(), {
+    recipientEmail: settings.ctpatReceiverEmail,
+    inspectorName: settings.inspectorName,
+  });
+};
 
 export default function InspectionView() {
   const { isExpanded } = useScreenSize();
@@ -41,7 +52,7 @@ export default function InspectionView() {
     const selected = getFormById(formId);
     if (!selected) return;
     const saved = await StorageService.loadDraft(formId);
-    setDraft(saved ? reconcileDraft(selected, saved) : createEmptyDraft(selected));
+    setDraft(saved ? reconcileDraft(selected, saved) : await newDraft(selected));
     setActiveTab("checklist");
   }, []);
 
@@ -107,12 +118,13 @@ export default function InspectionView() {
     setIsBusy(true);
     const recipient = draft.recipientEmail.trim();
     const printName = String(draft.values.printName ?? "");
+    const companyName = (await SettingsService.load()).companyName.trim();
 
     // Saved on the device first, so the inspection survives no signal or the app closing.
     let id: string;
     try {
       ({ id } = await OutboxService.enqueue({
-        submission: toSubmission(form, draft),
+        submission: { ...toSubmission(form, draft), ...(companyName && { companyName }) },
         recipientEmail: recipient,
         summary: {
           formId: form.id,
@@ -129,7 +141,7 @@ export default function InspectionView() {
     }
 
     try {
-      await OutboxService.flush();
+      await OutboxService.flush({ reportingOn: id });
       const waiting = await OutboxService.get(id);
 
       // The server refused the data itself: keep the form open so it can be corrected.
@@ -140,7 +152,7 @@ export default function InspectionView() {
       }
 
       await StorageService.clearDraft(form.id);
-      setDraft(createEmptyDraft(form));
+      setDraft(await newDraft(form));
       setActiveTab("checklist");
 
       if (!waiting) {

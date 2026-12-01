@@ -35,3 +35,15 @@ test('records saved before the freight bill existed still produce a file name an
   await sendInspectionReport({ to: 'a@b.com', form: getForm('flatbed-6'), inspection: inspection(), pdf: Buffer.from('%PDF-'), transporter });
   assert.match(sent.subject, /FB-20457$/);
 });
+
+test('the company name, when given, leads the subject and the summary', async () => {
+  let sent;
+  const transporter = { sendMail: async (message) => ((sent = message), { messageId: 'x' }) };
+  const record = { ...inspection({ freightBillNumber: 'FB-1' }), companyName: 'ACME <Trucking>' };
+
+  await sendInspectionReport({ to: 'a@b.com', form: getForm('flatbed-6'), inspection: record, pdf: Buffer.from('%PDF-'), transporter });
+
+  assert.match(sent.subject, /^ACME <Trucking> - CTPAT .* Freight Bill FB-1$/);
+  assert.match(sent.text, /Company: ACME <Trucking>/);
+  assert.match(sent.html, /ACME &lt;Trucking&gt;/, 'escaped in the HTML body');
+});

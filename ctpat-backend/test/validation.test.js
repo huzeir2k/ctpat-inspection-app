@@ -161,3 +161,14 @@ test('the freight bill number only accepts letters, digits, space and . _ / -', 
     assert.ok(messagesOf(() => validateSubmission(form, body)), `rejects "${bad}"`);
   }
 });
+
+test('the company name is optional, trimmed, short and printable', () => {
+  const form = getForm('flatbed-6');
+  const withCompany = (companyName) => ({ ...fresh(form.id), companyName });
+
+  assert.equal(validateSubmission(form, fresh(form.id)).companyName, undefined);
+  assert.equal(validateSubmission(form, withCompany('  ACME Trucking  ')).companyName, 'ACME Trucking');
+  assert.equal(validateSubmission(form, withCompany('')).companyName, undefined, 'blank means none');
+  assert.ok(messagesOf(() => validateSubmission(form, withCompany('x'.repeat(61)))));
+  assert.ok(messagesOf(() => validateSubmission(form, withCompany('ACME\u0007'))));
+});

@@ -108,3 +108,6 @@ npm-check-updates.log
 !.gitattributes
 !.env.example
 !.dockerignore
+
+# End-to-end test output
+e2e/screenshots/

@@ -44,6 +44,9 @@ const inspectionSchema = new mongoose.Schema(
     // Text, date, time, checkbox and choice answers. Signatures are kept apart.
     values: { type: mongoose.Schema.Types.Mixed, required: true },
 
+    // The inspector's company, if they entered one in the app's settings.
+    companyName: { type: String },
+
     // Base64 PNGs by field key. Never returned unless explicitly selected.
     signatures: { type: mongoose.Schema.Types.Mixed, select: false },
 
