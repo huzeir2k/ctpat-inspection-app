@@ -86,7 +86,35 @@ CORS_ORIGIN=*
 5. Copy project URL and anon key from **Settings** → **API**
 6. Paste in `.env` as `SUPABASE_URL` and `SUPABASE_ANON_KEY`
 
-### 5. Start Development Server
+### 5. Set Up Email (Gmail API)
+
+Render's free plan blocks outbound SMTP ports (25, 465, 587), so `smtp`, `gmail` and
+`sendgrid` hang and never send there. `EMAIL_PROVIDER=gmail-api` sends through Gmail over
+HTTPS instead, as the Gmail account you choose.
+
+1. Use a Gmail account dedicated to the app, not a personal one.
+2. Google Cloud Console: create a project, enable the **Gmail API**, configure the OAuth
+   consent screen (External), then create an OAuth client ID of type **Desktop app**.
+3. Set the consent screen's publishing status to **In production**. In "Testing", the refresh
+   token stops working after 7 days. Google warns that the app is unverified when you sign in;
+   continue, this is your own account.
+4. On your own computer, with the client ID and secret in the environment (or `.env`):
+   `npm run gmail:auth`. Open the printed link, sign in with the app's Gmail account, and copy
+   the refresh token the terminal prints. It only grants permission to send mail.
+5. In Render > Environment set `EMAIL_PROVIDER=gmail-api`, `GMAIL_USER`, `GMAIL_CLIENT_ID`,
+   `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, and preferably `EMAIL_ALLOWED_DOMAINS`.
+   Redeploy; the log should show `📧 Email: gmail-api as ...`.
+
+Security:
+- The refresh token and client secret belong only in the host's environment settings - never
+  in git, the mobile app, or chat. Anyone holding them can send mail as that account.
+- Signup is open, so set `EMAIL_ALLOWED_DOMAINS` to the companies you send reports to.
+  `EMAIL_DAILY_LIMIT` (default 200) caps emails for the whole server per 24 hours, under
+  Gmail's ~500/day.
+- If the token may have leaked, or the Gmail password changed: remove the app under Google
+  Account > Security > Third-party access, run `npm run gmail:auth` again and update Render.
+
+### 6. Start Development Server
 
 ```bash
 # Using nodemon (watches for changes)

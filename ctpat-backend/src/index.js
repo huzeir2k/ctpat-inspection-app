@@ -42,8 +42,26 @@ const parseList = (value) =>
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean);
 
+/** EMAIL_DAILY_LIMIT: emails per 24 hours for the whole server. 0 turns the limit off. */
+const emailDailyLimit = () => {
+  const raw = process.env.EMAIL_DAILY_LIMIT;
+  const value = raw === undefined || raw.trim() === '' ? 200 : Number(raw);
+  return Number.isInteger(value) && value >= 0 ? value : 200;
+};
+
+const reportEmailConfig = () => {
+  const { provider, sender, missing, warnings } = EmailService.checkEmailConfig();
+  if (missing.length > 0) {
+    console.warn(`⚠️  Email (${provider}) is not set up: missing ${missing.join(', ')}. Emails will fail.`);
+  } else {
+    console.log(`📧 Email: ${provider} as ${sender}`);
+  }
+  warnings.forEach((warning) => console.warn(`⚠️  ${warning}`));
+};
+
 const startServer = async () => {
   assertProductionConfig();
+  reportEmailConfig();
 
   const dbConnection = await connectDB();
 
@@ -54,6 +72,7 @@ const startServer = async () => {
     emailer: EmailService,
     getForm,
     allowedEmailDomains: parseList(process.env.EMAIL_ALLOWED_DOMAINS),
+    emailDailyLimit: emailDailyLimit(),
   });
 
   const port = process.env.PORT || 3000;

@@ -11,18 +11,124 @@ const escapeHtml = (value) =>
 
 let cachedTransporter = null;
 
+// Fail fast instead of Nodemailer's defaults (up to 2 minutes to connect, 10 to send).
+const SMTP_TIMEOUTS = { connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 };
+
+/** Providers that need outbound SMTP ports, which Render's free plan blocks. */
+const SMTP_PROVIDERS = new Set(['smtp', 'gmail', 'sendgrid']);
+
+// Fixed on purpose: configuration can never point the server at another host.
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const GMAIL_SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+
+const providerOf = (env) => (env.EMAIL_PROVIDER || 'smtp').trim().toLowerCase();
+
+const timeoutOf = (env) => Number(env.EMAIL_TIMEOUT_MS) || 15000;
+
+/**
+ * Builds a short error from Google's answer. Only the status and Google's own error fields are
+ * used, never the request, so tokens and secrets cannot end up in logs.
+ */
+const googleError = async (step, response) => {
+  const body = await response.json().catch(() => null);
+  const code = typeof body?.error === 'string' ? body.error : body?.error?.status;
+  const detail = typeof body?.error === 'string' ? body.error_description : body?.error?.message;
+  if (code === 'invalid_grant') {
+    return new Error(
+      `Gmail API ${step} failed: the refresh token was revoked or has expired. Create a new one with npm run gmail:auth.`
+    );
+  }
+  return new Error(`Gmail API ${step} failed (HTTP ${response.status})${code ? `: ${code}` : ''}${detail ? ` - ${String(detail).slice(0, 200)}` : ''}`);
+};
+
+const asNetworkError = (step, error) =>
+  error?.name === 'TimeoutError' || error?.name === 'AbortError'
+    ? new Error(`Gmail API ${step} timed out`)
+    : new Error(`Gmail API ${step} failed: ${error?.message || 'network error'}`);
+
+/**
+ * Sends through the Gmail API over HTTPS (port 443), for hosts that block SMTP ports.
+ * Same shape as a Nodemailer transporter: `sendMail(message)` resolves to `{ messageId }`.
+ * Needs only the gmail.send permission, which cannot read or change the mailbox.
+ */
+const createGmailApiTransporter = ({
+  clientId,
+  clientSecret,
+  refreshToken,
+  fetchImpl = fetch,
+  timeoutMs = 15000,
+  now = Date.now,
+}) => {
+  // Formats the message exactly like the SMTP transports do, without sending it.
+  const composer = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+  let accessToken = null;
+  let expiresAt = 0;
+
+  const call = async (step, url, init) => {
+    try {
+      return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (error) {
+      throw asNetworkError(step, error);
+    }
+  };
+
+  const getAccessToken = async () => {
+    if (accessToken && now() < expiresAt - 60000) return accessToken;
+    const response = await call('sign-in', GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+      }).toString(),
+    });
+    if (!response.ok) throw await googleError('sign-in', response);
+    const data = await response.json();
+    accessToken = data.access_token;
+    expiresAt = now() + (Number(data.expires_in) || 3600) * 1000;
+    return accessToken;
+  };
+
+  return {
+    async sendMail(message) {
+      const { message: raw } = await composer.sendMail(message);
+      const token = await getAccessToken();
+      const response = await call('send', GMAIL_SEND_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ raw: raw.toString('base64url') }),
+      });
+      if (response.status === 401) accessToken = null; // Renew on the next attempt.
+      if (!response.ok) throw await googleError('send', response);
+      const data = await response.json();
+      return { messageId: data.id };
+    },
+  };
+};
+
 const createTransporter = (env = process.env) => {
-  switch (env.EMAIL_PROVIDER || 'smtp') {
+  switch (providerOf(env)) {
+    case 'gmail-api':
+      return createGmailApiTransporter({
+        clientId: env.GMAIL_CLIENT_ID,
+        clientSecret: env.GMAIL_CLIENT_SECRET,
+        refreshToken: env.GMAIL_REFRESH_TOKEN,
+        timeoutMs: timeoutOf(env),
+      });
     case 'sendgrid':
       return nodemailer.createTransport({
         host: 'smtp.sendgrid.net',
         port: 587,
         auth: { user: 'apikey', pass: env.SENDGRID_API_KEY },
+        ...SMTP_TIMEOUTS,
       });
     case 'gmail':
       return nodemailer.createTransport({
         service: 'gmail',
         auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD },
+        ...SMTP_TIMEOUTS,
       });
     default:
       return nodemailer.createTransport({
@@ -30,14 +136,47 @@ const createTransporter = (env = process.env) => {
         port: Number(env.SMTP_PORT) || 587,
         secure: env.SMTP_SECURE === 'true',
         auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD } : undefined,
+        ...SMTP_TIMEOUTS,
       });
   }
+};
+
+const REQUIRED_BY_PROVIDER = {
+  'gmail-api': ['GMAIL_USER', 'GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN'],
+  gmail: ['GMAIL_USER', 'GMAIL_APP_PASSWORD'],
+  sendgrid: ['SENDGRID_API_KEY'],
+  smtp: ['SMTP_HOST'],
+};
+
+/**
+ * Describes the email setup for the startup log. Never returns secret values.
+ * @returns {{provider: string, sender: string, missing: string[], warnings: string[]}}
+ */
+const checkEmailConfig = (env = process.env) => {
+  const provider = providerOf(env);
+  const required = REQUIRED_BY_PROVIDER[provider];
+  const warnings = [];
+  if (!required) warnings.push(`Unknown EMAIL_PROVIDER "${provider}"; falling back to smtp.`);
+  const missing = (required || REQUIRED_BY_PROVIDER.smtp).filter((name) => !env[name]);
+  if (env.NODE_ENV === 'production' && SMTP_PROVIDERS.has(provider)) {
+    warnings.push(
+      `EMAIL_PROVIDER=${provider} sends over SMTP ports, which hosts such as Render's free plan block. Use gmail-api.`
+    );
+  }
+  return { provider, sender: fromAddress(env), missing, warnings };
 };
 
 const getTransporter = () => {
   if (!cachedTransporter) cachedTransporter = createTransporter();
   return cachedTransporter;
 };
+
+/** Gmail only sends as the signed-in account, so with gmail-api that account is always the sender. */
+const fromAddress = (env = process.env) =>
+  (providerOf(env) === 'gmail-api' && env.GMAIL_USER) ||
+  env.EMAIL_FROM ||
+  env.SMTP_USER ||
+  'noreply@ctpat-inspections.app';
 
 /** Safe for a file name: letters, digits, dot, dash and underscore only. */
 const toFileNamePart = (value) => String(value).replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 40);
@@ -69,7 +208,7 @@ const sendInspectionReport = async ({ to, form, inspection, pdf, transporter = g
   ];
 
   const info = await transporter.sendMail({
-    from: process.env.EMAIL_FROM || process.env.SMTP_USER || 'noreply@ctpat-inspections.app',
+    from: fromAddress(),
     to,
     subject: `${inspection.companyName ? `${inspection.companyName} - ` : ''}CTPAT ${form.label} Inspection - ${
       freightBill ? `Freight Bill ${freightBill}` : inspection.summaryId
@@ -83,8 +222,6 @@ const sendInspectionReport = async ({ to, form, inspection, pdf, transporter = g
 
   return { messageId: info.messageId, recipient: to };
 };
-
-const fromAddress = () => process.env.EMAIL_FROM || process.env.SMTP_USER || 'noreply@ctpat-inspections.app';
 
 /**
  * Tells the account owner, and the administrator if one is configured, that the account's
@@ -127,4 +264,11 @@ const sendPasswordChangedNotice = async ({ userEmail, adminEmail, changedAt, tra
   return { recipients };
 };
 
-module.exports = { sendInspectionReport, sendPasswordChangedNotice, pdfFileName };
+module.exports = {
+  sendInspectionReport,
+  sendPasswordChangedNotice,
+  pdfFileName,
+  createTransporter,
+  createGmailApiTransporter,
+  checkEmailConfig,
+};

@@ -17,6 +17,19 @@ const DUPLICATE_KEY_ERROR = 11000;
 // Fields shown in the history list; signatures and full answers are left out.
 const LIST_PROJECTION = 'inspectionId formId templateVersion summaryId companyName createdAt values.freightBillNumber values.printName values.date values.time';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Emails sent by the whole server since `since`, counted from the audit log so restarts do not reset it. */
+const countEmailsWith = (Inspection) => async (since) => {
+  const [result] = await Inspection.aggregate([
+    { $match: { auditLog: { $elemMatch: { action: 'emailed', at: { $gte: since } } } } },
+    { $unwind: '$auditLog' },
+    { $match: { 'auditLog.action': 'emailed', 'auditLog.at': { $gte: since } } },
+    { $count: 'sent' },
+  ]);
+  return result?.sent ?? 0;
+};
+
 const isAllowedRecipient = (email, allowedDomains) =>
   allowedDomains.length === 0 || allowedDomains.includes(email.split('@').pop());
 
@@ -27,7 +40,10 @@ const createInspectionService = ({
   emailer,
   getForm,
   allowedEmailDomains = [],
+  emailDailyLimit = 0,
+  countEmailsSince = countEmailsWith(Inspection),
   logger = console,
+  now = () => new Date(),
 }) => {
   const resolveForm = (body) => {
     const form = typeof body?.formId === 'string' ? getForm(body.formId) : null;
@@ -137,6 +153,11 @@ const createInspectionService = ({
     async sendEmail(userId, inspectionId, recipientEmail) {
       if (!isAllowedRecipient(recipientEmail, allowedEmailDomains)) {
         throw new APIError('Recipient email domain is not allowed', 403);
+      }
+      // A cap for the whole server, so the mail account stays under its provider's daily limit.
+      if (emailDailyLimit > 0 && (await countEmailsSince(new Date(now().getTime() - DAY_MS))) >= emailDailyLimit) {
+        logger.error(`Daily email limit of ${emailDailyLimit} reached`);
+        throw new APIError('The daily email limit has been reached. The email will be sent later.', 429);
       }
 
       const { inspection, pdf } = await getPdf(userId, inspectionId);

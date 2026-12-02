@@ -166,6 +166,32 @@ test('an email failure is reported without internal details', async () => {
   });
 });
 
+test('the server-wide daily email limit answers 429 and sends nothing more', async () => {
+  // Counts "emailed" audit entries since the cutoff, as the MongoDB aggregation does.
+  const cutoffs = [];
+  const countEmailsSince = async (since) => {
+    cutoffs.push(since);
+    return Inspection.store.flatMap((d) => d.auditLog).filter((e) => e.action === 'emailed' && e.at >= since).length;
+  };
+  const clock = new Date('2026-12-02T12:00:00Z');
+  const { service, sent, Inspection } = setup({ emailDailyLimit: 2, countEmailsSince: (s) => countEmailsSince(s), now: () => clock });
+  const { inspection } = await service.create(ALICE, body());
+
+  await service.sendEmail(ALICE, inspection.inspectionId, 'a@b.com');
+  await service.sendEmail(ALICE, inspection.inspectionId, 'c@d.com');
+  await assert.rejects(service.sendEmail(ALICE, inspection.inspectionId, 'e@f.com'), { statusCode: 429 });
+
+  assert.equal(sent.length, 2);
+  assert.equal(cutoffs[0].toISOString(), '2026-12-01T12:00:00.000Z', 'counts the last 24 hours');
+});
+
+test('a daily limit of 0 means no limit', async () => {
+  const { service, sent } = setup({ emailDailyLimit: 0, countEmailsSince: async () => 1e9 });
+  const { inspection } = await service.create(ALICE, body());
+  await service.sendEmail(ALICE, inspection.inspectionId, 'a@b.com');
+  assert.equal(sent.length, 1);
+});
+
 test('preview accepts partial data and stores nothing', async () => {
   const { service, storage, Inspection } = setup();
   const pdf = await service.preview({ formId: 'flatbed-6', templateVersion: getForm('flatbed-6').version, checklist: { 'deck-floor': true }, values: {} });

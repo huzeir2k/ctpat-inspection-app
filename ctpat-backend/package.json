@@ -8,7 +8,8 @@
     "dev": "nodemon src/index.js",
     "test": "node --test \"test/*.test.js\"",
     "forms:preview": "node scripts/preview-forms.js",
-    "forms:export": "node scripts/export-forms.js"
+    "forms:export": "node scripts/export-forms.js",
+    "gmail:auth": "node scripts/gmail-auth.js"
   },
   "engines": {
     "node": ">=20.0.0"

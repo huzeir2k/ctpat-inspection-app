@@ -22,6 +22,9 @@ export type ApiResponse<T = any> = ApiSuccessResponse<T> | ApiErrorResponse;
 // Build-time default; can be overridden at runtime via setBaseUrl() (e.g. a user-configurable setting)
 const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
+/** Must stay above the backend's EMAIL_TIMEOUT_MS (15 s by default) plus reading the PDF. */
+const SEND_EMAIL_TIMEOUT_MS = 45000;
+
 class ApiService {
   private token: string | null = null;
   private baseUrl: string = DEFAULT_API_URL;
@@ -228,14 +231,19 @@ class ApiService {
 
   /**
    * Email the stored PDF of an inspection. The server chooses the mail settings.
+   * Waits longer than the server's own email time limit (15 s), so the app always gets the
+   * real answer: giving up early and retrying could email the same report twice.
    */
   async sendInspectionEmail(
     inspectionId: string,
     recipientEmail: string
   ): Promise<ApiResponse<any>> {
-    return this.request('POST', `/api/inspections/${encodeURIComponent(inspectionId)}/send-email`, {
-      recipientEmail,
-    });
+    return this.request(
+      'POST',
+      `/api/inspections/${encodeURIComponent(inspectionId)}/send-email`,
+      { recipientEmail },
+      { timeout: SEND_EMAIL_TIMEOUT_MS }
+    );
   }
 
   /**

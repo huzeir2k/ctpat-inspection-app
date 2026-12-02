@@ -59,6 +59,8 @@ const inspectionSchema = new mongoose.Schema(
 );
 
 inspectionSchema.index({ createdBy: 1, createdAt: -1 });
+// Counting recent emails for the server-wide daily limit.
+inspectionSchema.index({ 'auditLog.action': 1, 'auditLog.at': -1 });
 inspectionSchema.index({ createdBy: 1, formId: 1, createdAt: -1 });
 // A client-chosen key only has to be unique among that user's own submissions.
 inspectionSchema.index(
