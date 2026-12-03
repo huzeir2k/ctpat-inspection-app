@@ -118,7 +118,8 @@ const createInspectionRouter = (service) => {
     emailLimiter,
     asyncHandler(async (req, res) => {
       const { recipientEmail } = parseEmailBody(req.body);
-      const result = await service.sendEmail(req.user.id, parseInspectionId(req.params.id), recipientEmail);
+      // The address comes from the verified sign-in token, never from the request body.
+      const result = await service.sendEmail(req.user.id, parseInspectionId(req.params.id), recipientEmail, req.user.email);
       res.json({ success: true, data: result });
     })
   );

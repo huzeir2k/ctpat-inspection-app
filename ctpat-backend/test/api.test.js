@@ -21,7 +21,7 @@ const startServer = async () => {
     Inspection: createFakeInspectionModel(),
     storage: createFakeStorage(),
     pdfFiller: PdfFillerService,
-    emailer: { sendInspectionReport: async ({ to }) => ({ messageId: 'm', recipient: to }) },
+    emailer: { sendInspectionReport: async ({ to, senderEmail }) => ({ messageId: 'm', recipient: to, senderEmail }) },
     getForm,
     logger: { error() {} },
   });
@@ -114,7 +114,17 @@ test('API', async (t) => {
     assert.equal((await call('POST', `/api/inspections/${inspectionId}/send-email`, { token: ALICE, body: { recipientEmail: 'nope' } })).status, 400);
     const ok = await call('POST', `/api/inspections/${inspectionId}/send-email`, { token: ALICE, body: { recipientEmail: 'Dispatch@Example.com' } });
     assert.equal(ok.status, 200);
-    assert.equal((await ok.json()).data.recipient, 'dispatch@example.com');
+    const { data } = await ok.json();
+    assert.equal(data.recipient, 'dispatch@example.com');
+    assert.equal(data.senderEmail, 'aaaaaaaa-0000-4000-8000-000000000001@example.com', 'Reply-To comes from the sign-in token');
+  });
+
+  await t.test('the reply-to address cannot be chosen in the request', async () => {
+    const response = await call('POST', `/api/inspections/${inspectionId}/send-email`, {
+      token: ALICE,
+      body: { recipientEmail: 'a@b.com', senderEmail: 'ceo@victim.com' },
+    });
+    assert.equal(response.status, 400);
   });
 
   await t.test('a client cannot supply SMTP settings', async () => {

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getForm } = require('../src/forms');
-const { sendInspectionReport, pdfFileName } = require('../src/services/EmailService');
+const { sendInspectionReport, pdfFileName, senderHeaders } = require('../src/services/EmailService');
 
 const inspection = (values = {}) => ({
   formId: 'flatbed-6',
@@ -46,4 +46,47 @@ test('the company name, when given, leads the subject and the summary', async ()
   assert.match(sent.subject, /^ACME <Trucking> - CTPAT .* Freight Bill FB-1$/);
   assert.match(sent.text, /Company: ACME <Trucking>/);
   assert.match(sent.html, /ACME &lt;Trucking&gt;/, 'escaped in the HTML body');
+});
+
+test('the report shows the inspector by name and replies go to the signed-in user', async () => {
+  let sent;
+  const transporter = { sendMail: async (message) => ((sent = message), { messageId: 'x' }) };
+  await sendInspectionReport({
+    to: 'dispatch@broker.com',
+    form: getForm('flatbed-6'),
+    inspection: inspection(),
+    pdf: Buffer.from('%PDF-'),
+    senderEmail: 'nandu@outlook.com',
+    transporter,
+  });
+
+  assert.deepEqual(sent.from, { name: 'Nandu Pena via CTPAT Inspections', address: sent.from.address });
+  assert.equal(sent.replyTo, 'nandu@outlook.com');
+  assert.equal(sent.cc, 'nandu@outlook.com', 'the inspector gets a copy');
+  assert.match(sent.text, /Replies to this email go to the inspector \(nandu@outlook\.com\)/);
+});
+
+test('no copy is sent when the inspector is also the recipient, or when copies are turned off', () => {
+  const same = senderHeaders({ inspectorName: 'A', senderEmail: 'Me@Gmail.com', to: 'me@gmail.com', env: {} });
+  assert.equal(same.cc, undefined);
+  assert.equal(same.replyTo, 'Me@Gmail.com');
+
+  const off = senderHeaders({ inspectorName: 'A', senderEmail: 'a@b.com', to: 'c@d.com', env: { EMAIL_CC_SENDER: 'false' } });
+  assert.equal(off.cc, undefined);
+  assert.equal(off.replyTo, 'a@b.com');
+});
+
+test('without a signed-in address or name the app address is used unchanged', () => {
+  const headers = senderHeaders({ inspectorName: '', to: 'c@d.com', env: { EMAIL_FROM: 'app@example.com' } });
+  assert.deepEqual(headers, { from: 'app@example.com' });
+});
+
+test('gmail-api sends from the app account even with an inspector name', () => {
+  const headers = senderHeaders({
+    inspectorName: 'Nandu Pena',
+    senderEmail: 'n@outlook.com',
+    to: 'x@y.com',
+    env: { EMAIL_PROVIDER: 'gmail-api', GMAIL_USER: 'app@gmail.com', EMAIL_FROM: 'other@example.com' },
+  });
+  assert.deepEqual(headers.from, { name: 'Nandu Pena via CTPAT Inspections', address: 'app@gmail.com' });
 });

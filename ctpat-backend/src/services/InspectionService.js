@@ -150,7 +150,10 @@ const createInspectionService = ({
       await storage.remove(inspection.pdfStoragePath).catch((e) => logger.error('Could not delete PDF', e.message));
     },
 
-    async sendEmail(userId, inspectionId, recipientEmail) {
+    /**
+     * @param {string} [senderEmail] the signed-in user's email, used as Reply-To and copied (Cc)
+     */
+    async sendEmail(userId, inspectionId, recipientEmail, senderEmail) {
       if (!isAllowedRecipient(recipientEmail, allowedEmailDomains)) {
         throw new APIError('Recipient email domain is not allowed', 403);
       }
@@ -167,6 +170,7 @@ const createInspectionService = ({
           form: getForm(inspection.formId),
           inspection,
           pdf,
+          senderEmail,
         });
         await Inspection.updateOne(owned(userId, inspectionId), {
           $push: { auditLog: { action: 'emailed', details: recipientEmail } },

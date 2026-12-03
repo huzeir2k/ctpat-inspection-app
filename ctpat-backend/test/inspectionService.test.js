@@ -138,10 +138,11 @@ test('remove deletes the record and its PDF', async () => {
 test('email sends the stored PDF to the recipient and is audited', async () => {
   const { service, sent, Inspection } = setup();
   const { inspection } = await service.create(ALICE, body());
-  await service.sendEmail(ALICE, inspection.inspectionId, 'dispatch@example.com');
+  await service.sendEmail(ALICE, inspection.inspectionId, 'dispatch@example.com', 'alice@outlook.com');
 
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'dispatch@example.com');
+  assert.equal(sent[0].senderEmail, 'alice@outlook.com', 'the signed-in user is passed on for Reply-To and Cc');
   assert.equal(sent[0].pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal(Inspection.store[0].auditLog.at(-1).action, 'emailed');
 });

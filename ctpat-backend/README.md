@@ -105,6 +105,12 @@ HTTPS instead, as the Gmail account you choose.
    `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, and preferably `EMAIL_ALLOWED_DOMAINS`.
    Redeploy; the log should show `📧 Email: gmail-api as ...`.
 
+Who the email is from: every report is sent by the app's Gmail account, shown as
+`<inspector name> via CTPAT Inspections`. Reply-To is the signed-in user's email (Gmail, Outlook or
+any other provider), so replies reach the inspector, and the inspector gets a copy (Cc). Set
+`EMAIL_CC_SENDER=false` to stop the copies. The address comes from the sign-in token, never from
+the request.
+
 Security:
 - The refresh token and client secret belong only in the host's environment settings - never
   in git, the mobile app, or chat. Anyone holding them can send mail as that account.

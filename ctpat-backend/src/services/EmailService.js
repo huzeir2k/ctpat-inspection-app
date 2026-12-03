@@ -192,10 +192,37 @@ const pdfFileName = (inspection) => {
   return `${parts.map(toFileNamePart).join('_')}.pdf`;
 };
 
+const APP_NAME = 'CTPAT Inspections';
+
+const sameAddress = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
 /**
- * @param {{to: string, form: object, inspection: object, pdf: Buffer, transporter?: object}} args
+ * Who a report appears to come from. Mail is always sent by the app's own account: sending
+ * "as" a user's Gmail or Outlook address without their mailbox's permission would be rejected
+ * as spoofing. Instead the inspector's name is shown, replies go to the inspector, and the
+ * inspector gets a copy.
+ * @param {{inspectorName?: string, senderEmail?: string, to: string, env?: object}} args
  */
-const sendInspectionReport = async ({ to, form, inspection, pdf, transporter = getTransporter() }) => {
+const senderHeaders = ({ inspectorName, senderEmail, to, env = process.env }) => {
+  const name = String(inspectorName || '').trim();
+  const headers = { from: name ? { name: `${name} via ${APP_NAME}`, address: fromAddress(env) } : fromAddress(env) };
+  if (senderEmail) {
+    headers.replyTo = senderEmail;
+    if (env.EMAIL_CC_SENDER !== 'false' && !sameAddress(senderEmail, to)) headers.cc = senderEmail;
+  }
+  return headers;
+};
+
+/**
+ * @param {object} args
+ * @param {string} args.to
+ * @param {object} args.form
+ * @param {object} args.inspection
+ * @param {Buffer} args.pdf
+ * @param {string} [args.senderEmail] the signed-in user's email: Reply-To, and a copy (Cc)
+ * @param {object} [args.transporter]
+ */
+const sendInspectionReport = async ({ to, form, inspection, pdf, senderEmail, transporter = getTransporter() }) => {
   const { values } = inspection;
   const freightBill = freightBillOf(inspection);
   const summary = [
@@ -206,17 +233,18 @@ const sendInspectionReport = async ({ to, form, inspection, pdf, transporter = g
     ['Inspector', values.printName],
     ['Date', `${values.date} ${values.time}`],
   ];
+  const replyNote = senderEmail ? `Replies to this email go to the inspector (${senderEmail}).` : null;
 
   const info = await transporter.sendMail({
-    from: fromAddress(),
+    ...senderHeaders({ inspectorName: values.printName, senderEmail, to }),
     to,
     subject: `${inspection.companyName ? `${inspection.companyName} - ` : ''}CTPAT ${form.label} Inspection - ${
       freightBill ? `Freight Bill ${freightBill}` : inspection.summaryId
     }`,
-    text: ['CTPAT Inspection Report', '', ...summary.map(([k, v]) => `${k}: ${v}`)].join('\n'),
+    text: ['CTPAT Inspection Report', '', ...summary.map(([k, v]) => `${k}: ${v}`), ...(replyNote ? ['', replyNote] : [])].join('\n'),
     html: `<h2>CTPAT Inspection Report</h2><ul>${summary
       .map(([k, v]) => `<li><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</li>`)
-      .join('')}</ul><p>The completed form is attached.</p>`,
+      .join('')}</ul><p>The completed form is attached.</p>${replyNote ? `<p>${escapeHtml(replyNote)}</p>` : ''}`,
     attachments: [{ filename: pdfFileName(inspection), content: pdf, contentType: 'application/pdf' }],
   });
 
@@ -271,4 +299,5 @@ module.exports = {
   createTransporter,
   createGmailApiTransporter,
   checkEmailConfig,
+  senderHeaders,
 };
