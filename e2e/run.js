@@ -301,12 +301,20 @@ const expiredOfflineScenario = async (browser, servers) => {
 
 /**
  * Settings: the default report email and inspector name fill in each new inspection, the
- * company name travels with it, and "Sending updates" controls the message shown when an
- * inspection queued without signal is sent.
+ * company name travels with it, the report is emailed from the user's own mail program (the
+ * server sends nothing), and an inspection queued without signal says when it can be emailed.
  */
 const settingsScenario = async (browser, servers) => {
-  const context = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 }, acceptDownloads: true });
   await context.addInitScript(sessionScript(servers.accessToken));
+  // Records the mailto: links the app opens instead of opening a mail program.
+  await context.addInitScript(() => {
+    window.__opened = [];
+    window.open = (url) => {
+      window.__opened.push(String(url));
+      return null;
+    };
+  });
   const page = await context.newPage();
   const form = listForms()[0];
   const nameFields = form.fields.filter((f) => f.type === 'text' && f.key.endsWith('Name'));
@@ -336,17 +344,25 @@ const settingsScenario = async (browser, servers) => {
   await tickChecklist(page, form);
   await fillSignoff(page, form);
   const reportsBefore = servers.reports.length;
-  const emailed = page.waitForResponse((r) => r.url().includes('/api/inspections/') && r.url().endsWith('/send-email'));
+  let serverEmailed = false;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/send-email')) serverEmailed = true;
+  });
+  const download = page.waitForEvent('download');
   const response = await submit(page);
   assert.equal(response.status(), 201);
-  assert.ok((await emailed).ok(), 'report email request accepted');
-  assert.equal(servers.reports.length, reportsBefore + 1);
+  assert.match((await download).suggestedFilename(), /\.pdf$/, 'the report PDF is downloaded to attach');
+  await page.waitForFunction(() => window.__opened.some((url) => url.startsWith('mailto:')));
+  const mailto = new URL((await page.evaluate(() => window.__opened)).find((url) => url.startsWith('mailto:')));
+  assert.equal(decodeURIComponent(mailto.pathname), 'dispatch@example.com', 'mail program addressed to the default report email');
+  assert.match(mailto.searchParams.get('subject'), /^CTPAT Inspection Report - /);
+  assert.equal(serverEmailed, false, 'the server is not asked to email the report');
+  assert.equal(servers.reports.length, reportsBefore, 'no email sent by the server');
   assert.equal(servers.Inspection.store.at(-1).companyName, 'ACME Trucking', 'company name stored with the inspection');
-  assert.equal(servers.reports.at(-1).to, 'dispatch@example.com', 'report emailed to the default address');
-  assert.equal(servers.reports.at(-1).inspection.companyName, 'ACME Trucking', 'company name reaches the email');
   assert.equal(await toast.count(), 0, 'no banner for an inspection the submit screen already reported');
 
-  // Sent in the background after the signal returns: a banner says so.
+  // Uploaded in the background after the signal returns: a banner says to email it from History,
+  // even with "Sending updates" off, because it waits for the inspector.
   const sendLater = async (freightBill) => {
     await fillWithFreightBill(page, form, freightBill);
     await page.context().setOffline(true);
@@ -358,20 +374,19 @@ const settingsScenario = async (browser, servers) => {
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('ctpat_outbox') || '[]').length === 0);
   };
   await sendLater('FB-TOAST-1');
-  await toast.getByText('Freight bill FB-TOAST-1 was sent and emailed to dispatch@example.com.').waitFor();
+  await toast.getByText('Freight bill FB-TOAST-1 was uploaded. Open History to email it.').waitFor();
   await page.screenshot({ path: path.join(SCREENSHOTS, 'status-toast.png') });
   await toast.getByLabel('Dismiss message').click();
   await toast.waitFor({ state: 'detached' });
 
-  // "Sending updates" off: sent just the same, but quietly.
   await page.goto(`${APP}/settings`);
   await page.getByRole('switch', { name: 'Sending updates' }).click();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('ctpat_app_settings') || '{}').notificationsEnabled === false);
   await sendLater('FB-TOAST-2');
-  await page.waitForTimeout(500);
-  assert.equal(await toast.count(), 0, 'no banner when sending updates are turned off');
+  await toast.getByText('Freight bill FB-TOAST-2 was uploaded. Open History to email it.').waitFor();
   assert.equal(servers.Inspection.store.at(-1).values.freightBillNumber, 'FB-TOAST-2');
-  console.log('ok  settings: report email and inspector name filled in, company name sent, sending updates shown and switched off');
+  assert.equal(servers.reports.length, reportsBefore, 'still no email sent by the server');
+  console.log('ok  settings: report email and inspector name filled in, company name sent, report emailed from the mail program, uploads say to email from History');
   await context.close();
 };
 

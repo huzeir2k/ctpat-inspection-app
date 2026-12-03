@@ -45,6 +45,11 @@ const toMessage = (event: OutboxEvent, wantsUpdates: boolean): Message | null =>
           open: '/settings',
         };
       }
+      // Reports are emailed from the inspector's own mail app, which only they can open:
+      // always say so, since it waits for them.
+      if (!item.recipientEmail) {
+        return { kind: 'success', text: `${nameOf(item)} was uploaded. Open History to email it.`, open: '/history' };
+      }
       if (!wantsUpdates) return null;
       const from = item.emailedAs === 'user' && item.emailedFrom ? ` from ${item.emailedFrom}` : '';
       return {

@@ -13,7 +13,9 @@ import useScreenSize from "../components/useScreenSize";
 import { COLORS, CONTENT_MAX_WIDTH, FONT, RADIUS, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
 import { getFormById } from "../models/InspectionForm";
 import ApiService from "../services/ApiService";
+import EmailService from "../services/EmailService";
 import PdfService from "../services/PdfService";
+import SettingsService from "../services/SettingsService";
 import StorageService, { HistoryEntry } from "../services/StorageService";
 
 export default function HistoryView() {
@@ -91,6 +93,22 @@ export default function HistoryView() {
       await PdfService.openInspectionPdf(id);
     } catch (error: any) {
       Alert.alert("Could not open PDF", error.message || "Please try again.");
+    }
+  };
+
+  /** Opens the user's mail app with this inspection's PDF attached, addressed to the report email from Settings. */
+  const handleEmail = async (inspection: HistoryEntry) => {
+    try {
+      const settings = await SettingsService.load();
+      await EmailService.openReportEmail({
+        inspectionId: inspection.id,
+        recipientEmail: settings.ctpatReceiverEmail.trim(),
+        formLabel: getFormById(inspection.formId)?.label ?? "Inspection",
+        reference: inspection.summaryId || inspection.freightBillNumber || "",
+        inspectorName: inspection.printName ?? "",
+      });
+    } catch (error: any) {
+      Alert.alert("Could not open the mail app", error.message || "Please try again.");
     }
   };
 
@@ -200,6 +218,7 @@ export default function HistoryView() {
 
                 <View style={styles.cardActions}>
                   <AppButton compact title="View PDF" icon="file-pdf-box" onPress={() => handleViewPdf(inspection.id)} style={styles.cardButton} />
+                  <AppButton compact title="Email" icon="email-outline" variant="secondary" onPress={() => handleEmail(inspection)} style={styles.cardButton} />
                   <AppButton
                     compact
                     title="Delete"

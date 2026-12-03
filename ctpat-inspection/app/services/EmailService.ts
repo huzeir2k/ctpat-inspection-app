@@ -1,78 +1,64 @@
 import * as MailComposer from "expo-mail-composer";
-import { Alert, Platform } from "react-native";
+import { Linking, Platform } from "react-native";
+import PdfService from "./PdfService";
 
-class EmailService {
-  /**
-   * Sends an inspection report via email with PDF attachment
-   * Uses native mail composer on mobile, web fallback
-   * @param pdfFilePath - The path to the PDF file
-   * @param recipientEmail - The email address to send to
-   * @param formLabel - Form type (e.g. "Flatbed 6-Point") for the subject line
-   * @param reference - Seal, truck or container number to identify the inspection
-   * @param inspectorName - Inspector name for the email body
-   */
-  async sendInspectionReport(
-    pdfFilePath: string,
-    recipientEmail: string,
-    formLabel: string,
-    reference: string,
-    inspectorName: string
-  ): Promise<void> {
-    try {
-      // Check if mail composer is available
-      const isAvailable = await MailComposer.isAvailableAsync();
-      
-      if (!isAvailable) {
-        // On web or if mail is not available, show alert with instructions
-        if (Platform.OS === 'web') {
-          Alert.alert(
-            'Email Not Available',
-            'Please copy the file link and send via email manually. The PDF has been generated and is ready to download.'
-          );
-          return;
-        }
-        throw new Error('Mail composer is not available on this device');
-      }
+export type ReportEmail = {
+  inspectionId: string;
+  /** Empty: the user picks the recipient in their mail app. */
+  recipientEmail: string;
+  /** Form type (e.g. "Flatbed 6-Point") for the subject line. */
+  formLabel: string;
+  /** Seal, truck or container number that identifies the inspection. */
+  reference: string;
+  inspectorName: string;
+};
 
-      const subject = `CTPAT Inspection Report - ${formLabel} - ${reference}`;
-      const body = `Hello,
+const compose = ({ formLabel, reference, inspectorName }: ReportEmail) => ({
+  subject: `CTPAT Inspection Report - ${formLabel} - ${reference}`,
+  body: `Hello,
 
 Please find attached the CTPAT inspection report for ${formLabel} (${reference}).
 
 This inspection was completed by: ${inspectorName}
-Date: ${new Date().toLocaleDateString()}
-Time: ${new Date().toLocaleTimeString()}
 
-All required inspection points have been documented and verified.
+Best regards`,
+});
 
-Best regards,
-CTPAT Inspection and Signoff App`;
+/**
+ * Emails inspection reports from the user's own mail app (Gmail, Outlook, Samsung Mail,
+ * Apple Mail...), so the report comes from their own address and the server sends nothing.
+ */
+class EmailService {
+  /**
+   * Downloads the report's PDF and opens the mail app with it attached and the recipient,
+   * subject and message filled in. The user taps Send in their mail app.
+   *
+   * On the web, where a page cannot attach files to an email, the PDF is downloaded and an
+   * email is started with the mail program; the user attaches the downloaded file.
+   */
+  async openReportEmail(report: ReportEmail): Promise<void> {
+    const { subject, body } = compose(report);
 
-      // Send email using native mail composer
-      const result = await MailComposer.composeAsync({
-        recipients: [recipientEmail],
-        subject,
-        body,
-        attachments: [pdfFilePath],
-      });
-
-      console.log('Email result:', result.status);
-      
-      if (result.status === MailComposer.MailComposerStatus.SENT) {
-        Alert.alert('Success', 'Email sent successfully!');
-      } else if (result.status === MailComposer.MailComposerStatus.SAVED) {
-        Alert.alert('Success', 'Email saved as draft');
-      } else {
-        Alert.alert('Info', 'Email composer closed');
-      }
-    } catch (error) {
-      console.error("Error sending inspection report:", error);
-      Alert.alert(
-        'Error',
-        'Failed to open email composer. Please check your email configuration.'
-      );
-      throw error;
+    if (Platform.OS === "web") {
+      await PdfService.downloadInspectionPdf(report.inspectionId);
+      const query = `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(
+        `${body}\n\n(Attach the PDF that was just downloaded.)`
+      )}`;
+      await Linking.openURL(`mailto:${encodeURIComponent(report.recipientEmail)}?${query}`);
+      return;
     }
+
+    if (!(await MailComposer.isAvailableAsync())) {
+      throw new Error("No email app is set up on this device. Add an account in Gmail, Outlook or your mail app and try again.");
+    }
+
+    const pdfPath = await PdfService.downloadInspectionPdf(report.inspectionId);
+    await MailComposer.composeAsync({
+      recipients: report.recipientEmail ? [report.recipientEmail] : [],
+      subject,
+      body,
+      attachments: [pdfPath],
+    });
   }
 }
 

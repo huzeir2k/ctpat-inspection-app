@@ -24,7 +24,7 @@ import {
 } from "../models/InspectionForm";
 import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
 import EmailService from "../services/EmailService";
-import OutboxService, { SentInspection } from "../services/OutboxService";
+import OutboxService from "../services/OutboxService";
 import PdfService from "../services/PdfService";
 import SettingsService from "../services/SettingsService";
 import StorageService from "../services/StorageService";
@@ -90,24 +90,13 @@ export default function InspectionView() {
     }
   };
 
-  /** Opens the phone's mail app with the PDF attached; the user still has to tap Send. */
-  const emailFromPhone = async (inspectionId: string, summaryId: string, recipient: string, printName: string) => {
+  /** Opens the user's own mail app with the PDF attached; they tap Send there. */
+  const emailFromPhone = async (inspectionId: string, summaryId: string, recipient: string, printName: string, formLabel: string) => {
     try {
-      const pdfPath = await PdfService.downloadInspectionPdf(inspectionId);
-      if (pdfPath && form) await EmailService.sendInspectionReport(pdfPath, recipient, form.label, summaryId, printName);
+      await EmailService.openReportEmail({ inspectionId, recipientEmail: recipient, formLabel, reference: summaryId, inspectorName: printName });
     } catch (error: any) {
       Alert.alert("Could not open the mail app", error.message || "Please try again.");
     }
-  };
-
-  /** Says whose address the email came from, when the server reported it. */
-  const senderNote = (sent: SentInspection | undefined, recipient: string): string => {
-    if (!sent || !recipient) return "";
-    if (sent.connectionProblem) {
-      return "\n\nEmailed from the CTPAT Inspections account: your email connection stopped working. Reconnect it in Settings.";
-    }
-    if (sent.emailedAs === "user" && sent.emailedFrom) return `\n\nEmailed from ${sent.emailedFrom}.`;
-    return "";
   };
 
   const viewPdfButton = (inspectionId: string) => ({
@@ -131,11 +120,12 @@ export default function InspectionView() {
     const companyName = (await SettingsService.load()).companyName.trim();
 
     // Saved on the device first, so the inspection survives no signal or the app closing.
+    // The server only stores it and makes the PDF: the email goes out from the user's own mail app.
     let id: string;
     try {
       ({ id } = await OutboxService.enqueue({
         submission: { ...toSubmission(form, draft), ...(companyName && { companyName }) },
-        recipientEmail: recipient,
+        recipientEmail: "",
         summary: {
           formId: form.id,
           freightBillNumber: String(draft.values.freightBillNumber ?? ""),
@@ -165,31 +155,32 @@ export default function InspectionView() {
       setDraft(await newDraft(form));
       setActiveTab("checklist");
 
-      if (!waiting) {
-        const sent = OutboxService.getSent(id);
-        Alert.alert("Inspection Submitted", `${form.label}\n${sent?.summaryId ?? ""}${senderNote(sent, recipient)}`, [
-          ...(sent ? [viewPdfButton(sent.inspectionId)] : []),
-          { text: "OK" },
-        ]);
-      } else if (waiting.inspectionId && waiting.status === "needs_attention") {
-        // Saved, but the server cannot email it (for example, a recipient it does not allow).
-        const { inspectionId, summaryId = "" } = waiting;
-        await OutboxService.remove(id);
-        Alert.alert("Inspection Submitted", `${form.label}\n${summaryId}\n\n${waiting.lastError ?? ""}`, [
-          viewPdfButton(inspectionId),
-          { text: "Email from phone", onPress: () => emailFromPhone(inspectionId, summaryId, recipient, printName) },
-          { text: "OK" },
-        ]);
-      } else if (waiting.inspectionId) {
+      const sent = waiting ? undefined : OutboxService.getSent(id);
+      if (sent) {
+        if (recipient) {
+          // Straight into the mail app with the report attached.
+          await emailFromPhone(sent.inspectionId, sent.summaryId ?? "", recipient, printName, form.label);
+          Alert.alert(
+            "Inspection Submitted",
+            `${form.label}\n${sent.summaryId ?? ""}\n\nIf you did not send the email, you can send it again from Inspection History.`,
+            [viewPdfButton(sent.inspectionId), { text: "OK" }]
+          );
+        } else {
+          Alert.alert("Inspection Submitted", `${form.label}\n${sent.summaryId ?? ""}`, [
+            viewPdfButton(sent.inspectionId),
+            { text: "Email", onPress: () => emailFromPhone(sent.inspectionId, sent.summaryId ?? "", "", printName, form.label) },
+            { text: "OK" },
+          ]);
+        }
+      } else if (waiting?.inspectionId) {
         Alert.alert(
           "Inspection Submitted",
-          `${form.label}\n${waiting.summaryId ?? ""}\n\nThe email could not be sent yet. It will be sent automatically.`,
-          [viewPdfButton(waiting.inspectionId), { text: "OK" }]
+          `${form.label}\n${waiting.summaryId ?? ""}\n\nIt is still being finished on the server. You can email it from Inspection History in a moment.`
         );
       } else {
         Alert.alert(
           "Saved on this device",
-          "There is no connection right now. The inspection will be sent automatically as soon as there is signal. You can follow it in Inspection History."
+          "There is no connection right now. The inspection will be uploaded automatically as soon as there is signal. Then email it from Inspection History."
         );
       }
     } finally {
