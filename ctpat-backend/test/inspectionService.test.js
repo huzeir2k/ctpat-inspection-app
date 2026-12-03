@@ -193,6 +193,96 @@ test('a daily limit of 0 means no limit', async () => {
   assert.equal(sent.length, 1);
 });
 
+/** A stand-in for MailConnectionService with one connected user. */
+const fakeConnections = ({ sendMail = async () => ({ messageId: 'own' }), email = 'alice@gmail.com' } = {}) => {
+  const state = { status: 'active', used: 0 };
+  return {
+    state,
+    senderFor: async () => (state.status === 'active' ? { transporter: { sendMail }, email, provider: 'google' } : null),
+    markRevoked: async () => { state.status = 'revoked'; },
+    markUsed: async () => { state.used += 1; },
+  };
+};
+
+test('a connected user sends from their own mailbox, without Reply-To or the app account', async () => {
+  const mailConnections = fakeConnections();
+  const { service, sent, Inspection } = setup({ mailConnections });
+  const { inspection } = await service.create(ALICE, body());
+
+  const result = await service.sendEmail(ALICE, inspection.inspectionId, 'dispatch@example.com', 'alice@gmail.com');
+
+  assert.equal(result.sentAs, 'user');
+  assert.equal(result.from, 'alice@gmail.com');
+  assert.equal(sent[0].sendAsUser, 'alice@gmail.com');
+  assert.equal(typeof sent[0].transporter.sendMail, 'function', "the user's own transporter is used");
+  assert.equal(Inspection.store[0].auditLog.at(-1).via, 'user');
+  assert.equal(mailConnections.state.used, 1);
+});
+
+test('a withdrawn permission falls back to the app account once and asks to reconnect', async () => {
+  const refusal = Object.assign(new Error('Google sign-in failed: revoked'), { step: 'sign-in', status: 400 });
+  const mailConnections = fakeConnections();
+  const calls = [];
+  const emailer = {
+    sendInspectionReport: async (args) => {
+      calls.push(args);
+      if (args.sendAsUser) throw refusal;
+      return { messageId: 'app', recipient: args.to };
+    },
+  };
+  const { service, Inspection } = setup({ mailConnections, emailer });
+  const { inspection } = await service.create(ALICE, body());
+
+  const result = await service.sendEmail(ALICE, inspection.inspectionId, 'dispatch@example.com', 'alice@gmail.com');
+
+  assert.equal(result.sentAs, 'app');
+  assert.equal(result.connectionProblem, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].senderEmail, 'alice@gmail.com', 'the fallback keeps Reply-To/Cc to the user');
+  assert.equal(mailConnections.state.status, 'revoked');
+  assert.equal(Inspection.store[0].auditLog.filter((e) => e.action === 'emailed').length, 1);
+  assert.equal(Inspection.store[0].auditLog.at(-1).via, 'app');
+});
+
+test('an uncertain failure from the user\'s mailbox is not resent from the app account', async () => {
+  for (const uncertain of [{ step: 'send', status: 0 }, { step: 'send', status: 500 }, { step: 'sign-in', status: 429 }]) {
+    const mailConnections = fakeConnections();
+    const calls = [];
+    const emailer = {
+      sendInspectionReport: async (args) => {
+        calls.push(args);
+        throw Object.assign(new Error('timed out'), uncertain);
+      },
+    };
+    const { service } = setup({ mailConnections, emailer });
+    const { inspection } = await service.create(ALICE, body());
+
+    await assert.rejects(service.sendEmail(ALICE, inspection.inspectionId, 'a@b.com', 'alice@gmail.com'), { statusCode: 502 });
+    assert.equal(calls.length, 1, 'no second send that could duplicate the email');
+    assert.equal(mailConnections.state.status, 'active', 'the connection is kept');
+  }
+});
+
+test('sends from users\' own mailboxes do not use up the app account\'s daily limit', async () => {
+  const mailConnections = fakeConnections();
+  const { service, sent } = setup({ mailConnections, emailDailyLimit: 1, countEmailsSince: async () => 5 });
+  const { inspection } = await service.create(ALICE, body());
+  await service.sendEmail(ALICE, inspection.inspectionId, 'a@b.com', 'alice@gmail.com');
+  assert.equal(sent.length, 1);
+
+  mailConnections.state.status = 'revoked';
+  await assert.rejects(service.sendEmail(ALICE, inspection.inspectionId, 'a@b.com', 'alice@gmail.com'), { statusCode: 429 });
+});
+
+test('if the connection cannot be loaded, the app account sends as before', async () => {
+  const mailConnections = { senderFor: async () => { throw new Error('db down'); } };
+  const { service, sent } = setup({ mailConnections });
+  const { inspection } = await service.create(ALICE, body());
+  const result = await service.sendEmail(ALICE, inspection.inspectionId, 'a@b.com', 'alice@gmail.com');
+  assert.equal(result.sentAs, 'app');
+  assert.equal(sent[0].sendAsUser, undefined);
+});
+
 test('preview accepts partial data and stores nothing', async () => {
   const { service, storage, Inspection } = setup();
   const pdf = await service.preview({ formId: 'flatbed-6', templateVersion: getForm('flatbed-6').version, checklist: { 'deck-floor': true }, values: {} });

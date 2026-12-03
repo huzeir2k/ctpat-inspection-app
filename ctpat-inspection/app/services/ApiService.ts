@@ -19,6 +19,17 @@ export interface ApiSuccessResponse<T = any> {
 
 export type ApiResponse<T = any> = ApiSuccessResponse<T> | ApiErrorResponse;
 
+export type MailProvider = 'google' | 'microsoft';
+
+export interface MailConnectionStatus {
+  available: boolean;
+  /** Providers the server has switched on. */
+  providers: MailProvider[];
+  /** Who hosts the user's sign-in address, as far as the server can tell. */
+  suggested: MailProvider | 'other' | 'unknown';
+  connection: { provider: MailProvider; email: string; status: 'active' | 'revoked' } | null;
+}
+
 // Build-time default; can be overridden at runtime via setBaseUrl() (e.g. a user-configurable setting)
 const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
@@ -244,6 +255,24 @@ class ApiService {
       { recipientEmail },
       { timeout: SEND_EMAIL_TIMEOUT_MS }
     );
+  }
+
+  /**
+   * Whether the user can send reports from their own mailbox, and if they connected one.
+   * Servers without the feature answer 404.
+   */
+  async getMailConnection(): Promise<ApiResponse<MailConnectionStatus>> {
+    return this.request('GET', '/api/mail/connection');
+  }
+
+  /** Returns the Google or Microsoft sign-in address to open in the browser. */
+  async startMailConnect(provider: MailProvider, returnUrl: string): Promise<ApiResponse<{ url: string }>> {
+    return this.request('POST', `/api/mail/${encodeURIComponent(provider)}/start`, { returnUrl });
+  }
+
+  /** Stops sending from the user's own mailbox and withdraws the app's permission. */
+  async disconnectMail(): Promise<ApiResponse<{ connection: null }>> {
+    return this.request('DELETE', '/api/mail/connection');
   }
 
   /**

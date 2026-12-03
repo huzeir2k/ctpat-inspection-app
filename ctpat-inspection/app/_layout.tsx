@@ -139,6 +139,7 @@ export default function RootLayout() {
           <Stack.Screen name="inspection" />
           <Stack.Screen name="history" />
           <Stack.Screen name="settings" />
+          <Stack.Screen name="mail-connected" />
         </Stack.Protected>
         {/* Signed in by a recovery or invitation link: only the new-password screen exists. */}
         <Stack.Protected guard={isSignedIn && mustChoosePassword}>

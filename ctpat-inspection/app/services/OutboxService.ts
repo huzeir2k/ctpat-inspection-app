@@ -72,6 +72,9 @@ type EventListener = (event: OutboxEvent) => void;
 export interface SentInspection {
   inspectionId: string;
   summaryId: string;
+  emailedAs?: 'user' | 'app';
+  emailedFrom?: string;
+  connectionProblem?: boolean;
 }
 
 class OutboxService {
@@ -246,7 +249,13 @@ class OutboxService {
 
   /** Moves a saved inspection from the outbox to the local history. */
   private async finish(item: OutboxItem): Promise<void> {
-    this.sent.set(item.id, { inspectionId: item.inspectionId!, summaryId: item.summaryId! });
+    this.sent.set(item.id, {
+      inspectionId: item.inspectionId!,
+      summaryId: item.summaryId!,
+      emailedAs: item.emailedAs,
+      emailedFrom: item.emailedFrom,
+      connectionProblem: item.connectionProblem,
+    });
     // The local history is only a convenience (the server has the record), so a failure here
     // must not keep the item in the outbox, where it would be emailed again.
     await StorageService.addToHistory({

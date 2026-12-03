@@ -11,6 +11,7 @@ const { authMiddleware } = require('./middleware/auth');
 const { createRateLimiter } = require('./middleware/rateLimit');
 const { createInspectionRouter } = require('./routes/inspections');
 const { createAccountRouter } = require('./routes/account');
+const { createMailRouter, createMailCallbackRouter } = require('./routes/mail');
 const EmailService = require('./services/EmailService');
 
 // Two signature images (<= 600 KB of base64 each) plus form answers fit comfortably.
@@ -21,10 +22,13 @@ const JSON_BODY_LIMIT = '2mb';
  * @param {object} deps.inspectionService
  * @param {object} [deps.account] who sends account notices; defaults to the real mailer and
  *   the ADMIN_NOTIFY_EMAIL environment variable.
+ * @param {object} [deps.mailConnections] "connect your mailbox"; leave out when it is switched off
+ *   (its routes then answer 404, which the app reads as "not available").
  */
 const createApp = ({
   inspectionService,
   account = { emailer: EmailService, adminEmail: process.env.ADMIN_NOTIFY_EMAIL },
+  mailConnections = null,
 }) => {
   const app = express();
 
@@ -42,10 +46,14 @@ const createApp = ({
   app.get('/health', status);
   app.get('/api/status', status);
 
+  // Google and Microsoft send the browser back here; it cannot carry the app's sign-in token.
+  if (mailConnections) app.use('/mail', createMailCallbackRouter(mailConnections));
+
   // Everything under /api needs a valid Supabase-issued access token.
   app.use('/api', authMiddleware);
   app.use('/api/inspections', createInspectionRouter(inspectionService));
   app.use('/api/account', createAccountRouter(account));
+  if (mailConnections) app.use('/api/mail', createMailRouter(mailConnections));
 
   app.use((req, res) => {
     res.status(404).json({

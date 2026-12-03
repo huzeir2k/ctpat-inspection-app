@@ -22,6 +22,8 @@ const auditEntrySchema = new mongoose.Schema(
     action: { type: String, enum: ['created', 'emailed'], required: true },
     at: { type: Date, default: Date.now },
     details: { type: String },
+    // For 'emailed': sent from the user's own mailbox ('user') or the app's account ('app').
+    via: { type: String, enum: ['user', 'app'] },
   },
   { _id: false }
 );

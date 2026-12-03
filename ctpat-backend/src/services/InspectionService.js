@@ -11,6 +11,7 @@
 const { v4: uuidv4 } = require('uuid');
 const { APIError } = require('../middleware/errorHandler');
 const { validateSubmission } = require('../validators/submissionValidator');
+const { connectionRejected } = require('./mailHttp');
 
 const DUPLICATE_KEY_ERROR = 11000;
 
@@ -19,12 +20,15 @@ const LIST_PROJECTION = 'inspectionId formId templateVersion summaryId companyNa
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Emails sent by the whole server since `since`, counted from the audit log so restarts do not reset it. */
+/**
+ * Emails the app's own account sent since `since`, counted from the audit log so restarts do not
+ * reset it. Emails sent from users' own mailboxes count against their quota, not the app's.
+ */
 const countEmailsWith = (Inspection) => async (since) => {
   const [result] = await Inspection.aggregate([
     { $match: { auditLog: { $elemMatch: { action: 'emailed', at: { $gte: since } } } } },
     { $unwind: '$auditLog' },
-    { $match: { 'auditLog.action': 'emailed', 'auditLog.at': { $gte: since } } },
+    { $match: { 'auditLog.action': 'emailed', 'auditLog.at': { $gte: since }, 'auditLog.via': { $ne: 'user' } } },
     { $count: 'sent' },
   ]);
   return result?.sent ?? 0;
@@ -42,6 +46,7 @@ const createInspectionService = ({
   allowedEmailDomains = [],
   emailDailyLimit = 0,
   countEmailsSince = countEmailsWith(Inspection),
+  mailConnections = null,
   logger = console,
   now = () => new Date(),
 }) => {
@@ -151,31 +156,61 @@ const createInspectionService = ({
     },
 
     /**
-     * @param {string} [senderEmail] the signed-in user's email, used as Reply-To and copied (Cc)
+     * Emails the stored PDF. If the user connected their own mailbox, it is sent from there;
+     * otherwise (or if that permission was withdrawn) from the app's account, with the user as
+     * Reply-To and Cc.
+     * @param {string} [senderEmail] the signed-in user's email, from the sign-in token
+     * @returns {Promise<{messageId: string|null, recipient: string, sentAs: 'user'|'app', from?: string, connectionProblem?: boolean}>}
      */
     async sendEmail(userId, inspectionId, recipientEmail, senderEmail) {
       if (!isAllowedRecipient(recipientEmail, allowedEmailDomains)) {
         throw new APIError('Recipient email domain is not allowed', 403);
       }
-      // A cap for the whole server, so the mail account stays under its provider's daily limit.
+
+      const { inspection, pdf } = await getPdf(userId, inspectionId);
+      const report = { to: recipientEmail, form: getForm(inspection.formId), inspection, pdf };
+      const audit = (via) =>
+        Inspection.updateOne(owned(userId, inspectionId), {
+          $push: { auditLog: { action: 'emailed', details: recipientEmail, via } },
+        });
+
+      let connectionProblem = false;
+      const own = mailConnections
+        ? await mailConnections.senderFor(userId).catch((error) => {
+            logger.error('Could not load the mail connection:', error.message);
+            return null;
+          })
+        : null;
+
+      if (own) {
+        try {
+          const result = await emailer.sendInspectionReport({ ...report, sendAsUser: own.email, transporter: own.transporter });
+          await audit('user');
+          await mailConnections.markUsed(userId);
+          return { ...result, recipient: recipientEmail, sentAs: 'user', from: own.email };
+        } catch (error) {
+          logger.error(`Email from the user's ${own.provider} mailbox failed:`, error.message);
+          // Only when the provider refused the permission itself is the message certainly
+          // unsent; then the app account sends it. Otherwise the app retries later, so a
+          // message the provider did accept is never sent twice.
+          if (!connectionRejected(error)) {
+            throw new APIError('The email could not be sent. Please try again later.', 502);
+          }
+          await mailConnections.markRevoked(userId).catch((e) => logger.error('Could not mark the connection:', e.message));
+          connectionProblem = true;
+        }
+      }
+
+      // A cap for the app's own account, so it stays under its provider's daily limit.
       if (emailDailyLimit > 0 && (await countEmailsSince(new Date(now().getTime() - DAY_MS))) >= emailDailyLimit) {
         logger.error(`Daily email limit of ${emailDailyLimit} reached`);
         throw new APIError('The daily email limit has been reached. The email will be sent later.', 429);
       }
 
-      const { inspection, pdf } = await getPdf(userId, inspectionId);
       try {
-        const result = await emailer.sendInspectionReport({
-          to: recipientEmail,
-          form: getForm(inspection.formId),
-          inspection,
-          pdf,
-          senderEmail,
-        });
-        await Inspection.updateOne(owned(userId, inspectionId), {
-          $push: { auditLog: { action: 'emailed', details: recipientEmail } },
-        });
-        return result;
+        const result = await emailer.sendInspectionReport({ ...report, senderEmail });
+        await audit('app');
+        return { ...result, sentAs: 'app', ...(connectionProblem && { connectionProblem }) };
       } catch (error) {
         logger.error('Email delivery failed:', error.message);
         throw new APIError('The email could not be sent. Please try again later.', 502);

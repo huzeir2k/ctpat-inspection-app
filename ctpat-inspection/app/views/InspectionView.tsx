@@ -24,7 +24,7 @@ import {
 } from "../models/InspectionForm";
 import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
 import EmailService from "../services/EmailService";
-import OutboxService from "../services/OutboxService";
+import OutboxService, { SentInspection } from "../services/OutboxService";
 import PdfService from "../services/PdfService";
 import SettingsService from "../services/SettingsService";
 import StorageService from "../services/StorageService";
@@ -100,6 +100,16 @@ export default function InspectionView() {
     }
   };
 
+  /** Says whose address the email came from, when the server reported it. */
+  const senderNote = (sent: SentInspection | undefined, recipient: string): string => {
+    if (!sent || !recipient) return "";
+    if (sent.connectionProblem) {
+      return "\n\nEmailed from the CTPAT Inspections account: your email connection stopped working. Reconnect it in Settings.";
+    }
+    if (sent.emailedAs === "user" && sent.emailedFrom) return `\n\nEmailed from ${sent.emailedFrom}.`;
+    return "";
+  };
+
   const viewPdfButton = (inspectionId: string) => ({
     text: "View PDF",
     onPress: () =>
@@ -157,7 +167,7 @@ export default function InspectionView() {
 
       if (!waiting) {
         const sent = OutboxService.getSent(id);
-        Alert.alert("Inspection Submitted", `${form.label}\n${sent?.summaryId ?? ""}`, [
+        Alert.alert("Inspection Submitted", `${form.label}\n${sent?.summaryId ?? ""}${senderNote(sent, recipient)}`, [
           ...(sent ? [viewPdfButton(sent.inspectionId)] : []),
           { text: "OK" },
         ]);

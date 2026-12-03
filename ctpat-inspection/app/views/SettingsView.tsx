@@ -13,6 +13,8 @@ import Icon, { IconName } from "../components/Icon";
 import KeyboardAwareScrollView from "../components/KeyboardAwareScrollView";
 import ApiService from "../services/ApiService";
 import SupabaseAuthService from "../services/SupabaseAuthService";
+import MailConnectService, { PROVIDER_NAMES, describeOutcome } from "../services/MailConnectService";
+import type { MailConnectionStatus, MailProvider } from "../services/ApiService";
 
 const APP_VERSION = "1.0.0";
 
@@ -23,12 +25,16 @@ export default function SettingsView() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const { status: connection, recheck: checkBackendStatus } = useConnectionStatus();
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  // null = the server does not offer "send from my own email"; undefined = still loading.
+  const [mail, setMail] = useState<MailConnectionStatus | null | undefined>(undefined);
+  const [mailBusy, setMailBusy] = useState(false);
 
   // Load settings from AsyncStorage on mount
   useFocusEffect(
     React.useCallback(() => {
       loadSettings();
       loadAuthInfo();
+      loadMailConnection();
     }, [])
   );
 
@@ -43,6 +49,124 @@ export default function SettingsView() {
     } catch (error) {
       console.error("Error loading auth info:", error);
     }
+  };
+
+  const loadMailConnection = async () => {
+    try {
+      setMail(await MailConnectService.status());
+    } catch (error) {
+      // Offline or server asleep: hide the section rather than show something wrong.
+      console.warn("Could not load the email connection:", error);
+      setMail(null);
+    }
+  };
+
+  const handleConnectMail = async (provider: MailProvider) => {
+    setMailBusy(true);
+    try {
+      const outcome = await MailConnectService.connect(provider);
+      if (outcome !== "cancelled") {
+        const { title, text } = describeOutcome(outcome, provider);
+        Alert.alert(title, text);
+      }
+    } catch (error: any) {
+      Alert.alert("Could not connect", error.message || "Please try again.");
+    } finally {
+      await loadMailConnection();
+      setMailBusy(false);
+    }
+  };
+
+  const handleDisconnectMail = () => {
+    const name = mail?.connection ? PROVIDER_NAMES[mail.connection.provider] : "email";
+    Alert.alert(
+      `Disconnect ${name}?`,
+      "Reports will be sent from the CTPAT Inspections account again, with replies going to you.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Disconnect",
+          style: "destructive",
+          onPress: async () => {
+            setMailBusy(true);
+            try {
+              await MailConnectService.disconnect();
+            } catch (error: any) {
+              Alert.alert("Could not disconnect", error.message || "Please try again.");
+            } finally {
+              await loadMailConnection();
+              setMailBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  /** The "Connect" buttons that fit the user's sign-in address. */
+  const connectButtons = (status: MailConnectionStatus) => {
+    const fitting =
+      status.suggested === "google" || status.suggested === "microsoft"
+        ? status.providers.filter((provider) => provider === status.suggested)
+        : status.suggested === "unknown"
+        ? status.providers
+        : [];
+    return fitting.map((provider) => (
+      <AppButton
+        key={provider}
+        title={mailBusy ? "Opening…" : `Connect ${PROVIDER_NAMES[provider]}`}
+        icon={provider === "google" ? "gmail" : "microsoft-outlook"}
+        onPress={() => handleConnectMail(provider)}
+        disabled={mailBusy}
+      />
+    ));
+  };
+
+  const renderMailSection = () => {
+    if (!mail || mail.providers.length === 0) return null;
+    const { connection } = mail;
+    const buttons = connectButtons(mail);
+
+    return (
+      <View style={styles.section}>
+        <SectionTitle icon="email-fast-outline" title="Send Reports From" />
+        {connection?.status === "active" ? (
+          <>
+            <Text style={styles.label}>Your {PROVIDER_NAMES[connection.provider]}</Text>
+            <Text style={styles.userEmail}>{connection.email}</Text>
+            <Text style={styles.settingDescription}>
+              Reports you send come from this address and appear in its Sent folder.
+            </Text>
+            <AppButton title="Disconnect" icon="link-variant-off" variant="dangerOutline" onPress={handleDisconnectMail} disabled={mailBusy} />
+          </>
+        ) : (
+          <>
+            {connection?.status === "revoked" && (
+              <View style={styles.warningBox}>
+                <Icon name="alert-outline" size={26} color={COLORS.warningText} />
+                <Text style={styles.warningText}>
+                  {`Your ${PROVIDER_NAMES[connection.provider]} connection stopped working. Reports come from the app's account until you reconnect.`}
+                </Text>
+              </View>
+            )}
+            <Text style={styles.label}>CTPAT Inspections account</Text>
+            <Text style={styles.settingDescription}>
+              Reports show your name, and replies go to {userEmail ?? "your email"}.
+            </Text>
+            {buttons.length > 0 ? (
+              <>
+                <Text style={styles.settingDescription}>Connect your email once to send reports from your own address.</Text>
+                {buttons}
+              </>
+            ) : (
+              <Text style={styles.settingDescription}>
+                {`Your email provider cannot be connected. Reports come from the app's account with replies going to you.`}
+              </Text>
+            )}
+          </>
+        )}
+      </View>
+    );
   };
 
   const handleSignOut = () => {
@@ -227,6 +351,8 @@ export default function SettingsView() {
           )}
           <AppButton title="Sign Out" icon="logout" variant="dangerOutline" onPress={handleSignOut} />
         </View>
+
+        {renderMailSection()}
 
         {/* Connection */}
         <View style={styles.section}>
@@ -485,5 +611,16 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.border,
   },
   noteText: { flex: 1, fontSize: FONT.small, color: COLORS.text },
+  warningBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: RADIUS,
+    borderWidth: 1,
+    borderColor: COLORS.warningBorder,
+    backgroundColor: COLORS.warningSoft,
+  },
+  warningText: { flex: 1, fontSize: FONT.small, color: COLORS.warningText },
   aboutText: { fontSize: FONT.body, fontWeight: "700", color: COLORS.text },
 });

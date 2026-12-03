@@ -13,6 +13,8 @@ import SettingsService from '../services/SettingsService';
 interface Message {
   kind: 'info' | 'success' | 'problem';
   text: string;
+  /** Where "Open" goes for a problem. */
+  open?: '/history' | '/settings';
 }
 
 // Long enough to read in a truck cab; problems stay until dismissed or opened.
@@ -33,17 +35,28 @@ const toMessage = (event: OutboxEvent, wantsUpdates: boolean): Message | null =>
         kind: 'info',
         text: `Back online. Sending ${event.count} waiting ${event.count === 1 ? 'inspection' : 'inspections'}…`,
       };
-    case 'sent':
+    case 'sent': {
+      const { item } = event;
+      // Always shown: the inspector should reconnect, or every report comes from the app account.
+      if (item.recipientEmail && item.connectionProblem) {
+        return {
+          kind: 'problem',
+          text: `${nameOf(item)} was emailed from the app's account because your email connection stopped working. Reconnect it in Settings.`,
+          open: '/settings',
+        };
+      }
       if (!wantsUpdates) return null;
+      const from = item.emailedAs === 'user' && item.emailedFrom ? ` from ${item.emailedFrom}` : '';
       return {
         kind: 'success',
-        text: event.item.recipientEmail
-          ? `${nameOf(event.item)} was sent and emailed to ${event.item.recipientEmail}.`
-          : `${nameOf(event.item)} was sent.`,
+        text: item.recipientEmail
+          ? `${nameOf(item)} was sent and emailed to ${item.recipientEmail}${from}.`
+          : `${nameOf(item)} was sent.`,
       };
+    }
     case 'needs_attention':
       // Always shown: the inspector has to do something about it.
-      return { kind: 'problem', text: `${nameOf(event.item)} could not be sent. Open History to fix it.` };
+      return { kind: 'problem', text: `${nameOf(event.item)} could not be sent. Open History to fix it.`, open: '/history' };
   }
 };
 
@@ -102,8 +115,9 @@ export default function StatusToast() {
           <TouchableOpacity
             style={styles.action}
             onPress={() => {
+              const target = message.open ?? '/history';
               dismiss();
-              router.push('/history');
+              router.push(target);
             }}
             accessibilityRole="button"
           >

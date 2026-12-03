@@ -90,3 +90,21 @@ test('gmail-api sends from the app account even with an inspector name', () => {
   });
   assert.deepEqual(headers.from, { name: 'Nandu Pena via CTPAT Inspections', address: 'app@gmail.com' });
 });
+
+test('sent from the user\'s own mailbox: their address in From, no Reply-To, copy or reply note', async () => {
+  let sent;
+  const transporter = { sendMail: async (message) => ((sent = message), { messageId: 'x' }) };
+  await sendInspectionReport({
+    to: 'dispatch@broker.com',
+    form: getForm('flatbed-6'),
+    inspection: inspection(),
+    pdf: Buffer.from('%PDF-'),
+    senderEmail: 'nandu@outlook.com',
+    sendAsUser: 'nandu@outlook.com',
+    transporter,
+  });
+  assert.deepEqual(sent.from, { name: 'Nandu Pena', address: 'nandu@outlook.com' });
+  assert.equal(sent.replyTo, undefined);
+  assert.equal(sent.cc, undefined);
+  assert.doesNotMatch(sent.text, /Replies to this email/);
+});

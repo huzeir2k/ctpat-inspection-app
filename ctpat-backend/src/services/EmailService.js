@@ -5,6 +5,7 @@
  */
 
 const nodemailer = require('nodemailer');
+const { createCaller, providerError, formBody } = require('./mailHttp');
 
 const escapeHtml = (value) =>
   String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -25,31 +26,19 @@ const providerOf = (env) => (env.EMAIL_PROVIDER || 'smtp').trim().toLowerCase();
 
 const timeoutOf = (env) => Number(env.EMAIL_TIMEOUT_MS) || 15000;
 
-/**
- * Builds a short error from Google's answer. Only the status and Google's own error fields are
- * used, never the request, so tokens and secrets cannot end up in logs.
- */
-const googleError = async (step, response) => {
-  const body = await response.json().catch(() => null);
-  const code = typeof body?.error === 'string' ? body.error : body?.error?.status;
-  const detail = typeof body?.error === 'string' ? body.error_description : body?.error?.message;
-  if (code === 'invalid_grant') {
-    return new Error(
-      `Gmail API ${step} failed: the refresh token was revoked or has expired. Create a new one with npm run gmail:auth.`
-    );
-  }
-  return new Error(`Gmail API ${step} failed (HTTP ${response.status})${code ? `: ${code}` : ''}${detail ? ` - ${String(detail).slice(0, 200)}` : ''}`);
-};
+const LABEL = 'Gmail API';
 
-const asNetworkError = (step, error) =>
-  error?.name === 'TimeoutError' || error?.name === 'AbortError'
-    ? new Error(`Gmail API ${step} timed out`)
-    : new Error(`Gmail API ${step} failed: ${error?.message || 'network error'}`);
+/** Formats a message exactly like the SMTP transports do, without sending it. */
+const composer = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+
+/** @returns {Promise<Buffer>} the complete MIME message, attachments included */
+const composeMime = async (message) => (await composer.sendMail(message)).message;
 
 /**
  * Sends through the Gmail API over HTTPS (port 443), for hosts that block SMTP ports.
  * Same shape as a Nodemailer transporter: `sendMail(message)` resolves to `{ messageId }`.
  * Needs only the gmail.send permission, which cannot read or change the mailbox.
+ * Used both for the app's own account and for users who connected their Gmail.
  */
 const createGmailApiTransporter = ({
   clientId,
@@ -58,33 +47,25 @@ const createGmailApiTransporter = ({
   fetchImpl = fetch,
   timeoutMs = 15000,
   now = Date.now,
+  revokedHint = 'Create a new one with npm run gmail:auth.',
 }) => {
-  // Formats the message exactly like the SMTP transports do, without sending it.
-  const composer = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+  const call = createCaller({ label: LABEL, fetchImpl, timeoutMs });
   let accessToken = null;
   let expiresAt = 0;
-
-  const call = async (step, url, init) => {
-    try {
-      return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (error) {
-      throw asNetworkError(step, error);
-    }
-  };
 
   const getAccessToken = async () => {
     if (accessToken && now() < expiresAt - 60000) return accessToken;
     const response = await call('sign-in', GOOGLE_TOKEN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
+      body: formBody({
         grant_type: 'refresh_token',
         client_id: clientId,
         client_secret: clientSecret,
         refresh_token: refreshToken,
-      }).toString(),
+      }),
     });
-    if (!response.ok) throw await googleError('sign-in', response);
+    if (!response.ok) throw await providerError(LABEL, 'sign-in', response, { revokedHint });
     const data = await response.json();
     accessToken = data.access_token;
     expiresAt = now() + (Number(data.expires_in) || 3600) * 1000;
@@ -93,7 +74,7 @@ const createGmailApiTransporter = ({
 
   return {
     async sendMail(message) {
-      const { message: raw } = await composer.sendMail(message);
+      const raw = await composeMime(message);
       const token = await getAccessToken();
       const response = await call('send', GMAIL_SEND_URL, {
         method: 'POST',
@@ -101,7 +82,7 @@ const createGmailApiTransporter = ({
         body: JSON.stringify({ raw: raw.toString('base64url') }),
       });
       if (response.status === 401) accessToken = null; // Renew on the next attempt.
-      if (!response.ok) throw await googleError('send', response);
+      if (!response.ok) throw await providerError(LABEL, 'send', response);
       const data = await response.json();
       return { messageId: data.id };
     },
@@ -220,9 +201,19 @@ const senderHeaders = ({ inspectorName, senderEmail, to, env = process.env }) =>
  * @param {object} args.inspection
  * @param {Buffer} args.pdf
  * @param {string} [args.senderEmail] the signed-in user's email: Reply-To, and a copy (Cc)
+ * @param {string} [args.sendAsUser] the user's own connected address. The report is then sent
+ *   from it with the user's own transporter, so no Reply-To, copy or reply note is needed.
  * @param {object} [args.transporter]
  */
-const sendInspectionReport = async ({ to, form, inspection, pdf, senderEmail, transporter = getTransporter() }) => {
+const sendInspectionReport = async ({
+  to,
+  form,
+  inspection,
+  pdf,
+  senderEmail,
+  sendAsUser,
+  transporter = getTransporter(),
+}) => {
   const { values } = inspection;
   const freightBill = freightBillOf(inspection);
   const summary = [
@@ -233,10 +224,14 @@ const sendInspectionReport = async ({ to, form, inspection, pdf, senderEmail, tr
     ['Inspector', values.printName],
     ['Date', `${values.date} ${values.time}`],
   ];
-  const replyNote = senderEmail ? `Replies to this email go to the inspector (${senderEmail}).` : null;
+  const replyNote = senderEmail && !sendAsUser ? `Replies to this email go to the inspector (${senderEmail}).` : null;
+  const name = String(values.printName || '').trim();
+  const sender = sendAsUser
+    ? { from: name ? { name, address: sendAsUser } : sendAsUser }
+    : senderHeaders({ inspectorName: values.printName, senderEmail, to });
 
   const info = await transporter.sendMail({
-    ...senderHeaders({ inspectorName: values.printName, senderEmail, to }),
+    ...sender,
     to,
     subject: `${inspection.companyName ? `${inspection.companyName} - ` : ''}CTPAT ${form.label} Inspection - ${
       freightBill ? `Freight Bill ${freightBill}` : inspection.summaryId
@@ -300,4 +295,5 @@ module.exports = {
   createGmailApiTransporter,
   checkEmailConfig,
   senderHeaders,
+  composeMime,
 };

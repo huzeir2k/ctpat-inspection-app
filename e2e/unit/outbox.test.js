@@ -140,3 +140,28 @@ test('ids are unique and safe to send as a header', () => {
   assert.equal(ids.size, 1000);
   for (const id of ids) assert.match(id, /^[a-z0-9-]+$/);
 });
+
+test('the sender the server reports is kept on the sent item', async () => {
+  const api = fakeApi({ email: [ok({ sentAs: 'user', from: 'nandu@outlook.com' })] });
+  const { item, result } = await sendItem(queued({ recipientEmail: 'dispatch@example.com' }), api);
+  assert.equal(result, 'sent');
+  assert.equal(item.emailedAs, 'user');
+  assert.equal(item.emailedFrom, 'nandu@outlook.com');
+  assert.equal(item.connectionProblem, undefined);
+});
+
+test('a broken email connection is reported, but the item still counts as sent', async () => {
+  const api = fakeApi({ email: [ok({ sentAs: 'app', connectionProblem: true })] });
+  const { item, result } = await sendItem(queued({ recipientEmail: 'dispatch@example.com' }), api);
+  assert.equal(result, 'sent');
+  assert.equal(item.emailedAs, 'app');
+  assert.equal(item.connectionProblem, true);
+});
+
+test('older servers that do not say who sent the email still work', async () => {
+  const api = fakeApi({ email: [ok({ messageId: 'm', recipient: 'x@y.com' })] });
+  const { item, result } = await sendItem(queued({ recipientEmail: 'x@y.com' }), api);
+  assert.equal(result, 'sent');
+  assert.equal(item.emailedAs, undefined);
+  assert.equal(item.emailedFrom, undefined);
+});

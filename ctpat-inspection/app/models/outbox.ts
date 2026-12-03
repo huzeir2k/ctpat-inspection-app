@@ -38,6 +38,12 @@ export interface OutboxItem {
   emailAttempts: number;
   lastError?: string;
   lastAttemptAt?: string;
+  /** Who the email came from: the user's own connected mailbox, or the app's account. */
+  emailedAs?: 'user' | 'app';
+  /** The sending address when it was the user's own mailbox. */
+  emailedFrom?: string;
+  /** The user's mailbox connection stopped working, so the app's account sent it instead. */
+  connectionProblem?: boolean;
 }
 
 type ApiResult =
@@ -110,6 +116,14 @@ export const sendItem = async (
       }
       return { item: { ...item, emailAttempts, lastError }, result };
     }
+    // Older servers answer without these fields; then nothing is shown about the sender.
+    const sent = response.data ?? {};
+    item = {
+      ...item,
+      ...(sent.sentAs === 'user' || sent.sentAs === 'app' ? { emailedAs: sent.sentAs } : {}),
+      ...(typeof sent.from === 'string' ? { emailedFrom: sent.from } : {}),
+      ...(sent.connectionProblem === true ? { connectionProblem: true } : {}),
+    };
   }
 
   return { item: { ...item, lastError: undefined }, result: 'sent' };

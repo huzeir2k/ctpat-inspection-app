@@ -13,6 +13,10 @@ const PdfFillerService = require('./services/PdfFillerService');
 const EmailService = require('./services/EmailService');
 const { createStorage } = require('./services/StorageService');
 const { createInspectionService } = require('./services/InspectionService');
+const { createMailConnectionService, createReturnUrlCheck } = require('./services/MailConnectionService');
+const { mailConnectConfig } = require('./services/mailProviders');
+const { createProviderDetector } = require('./services/mailProviders/detect');
+const { normalizeOrigin } = require('./middleware/cors');
 
 const REQUIRED_IN_PRODUCTION = [
   'MONGODB_URI',
@@ -59,11 +63,38 @@ const reportEmailConfig = () => {
   warnings.forEach((warning) => console.warn(`⚠️  ${warning}`));
 };
 
+/** "Connect your mailbox", or null when no provider is switched on. */
+const createMailConnections = () => {
+  const { providers, cipher, publicBaseUrl, warnings } = mailConnectConfig(process.env, {
+    timeoutMs: Number(process.env.EMAIL_TIMEOUT_MS) || undefined,
+  });
+  warnings.forEach((warning) => console.warn(`⚠️  ${warning}`));
+  if (Object.keys(providers).length === 0) return null;
+
+  // Required here, not at the top, so mongoose models are only registered when used.
+  const { mongoConnectionStore, mongoStateStore } = require('./models/MailConnection');
+  console.log(`📬 Users can connect: ${Object.keys(providers).join(', ')}`);
+  return createMailConnectionService({
+    providers,
+    connections: mongoConnectionStore,
+    states: mongoStateStore,
+    cipher,
+    publicBaseUrl,
+    isAllowedReturnUrl: createReturnUrlCheck({
+      webOrigins: (process.env.CORS_ORIGIN || '').split(',').map(normalizeOrigin).filter(Boolean),
+      production: process.env.NODE_ENV === 'production',
+    }),
+    detectProvider: createProviderDetector(),
+  });
+};
+
 const startServer = async () => {
   assertProductionConfig();
   reportEmailConfig();
 
   const dbConnection = await connectDB();
+
+  const mailConnections = createMailConnections();
 
   const inspectionService = createInspectionService({
     Inspection,
@@ -73,10 +104,11 @@ const startServer = async () => {
     getForm,
     allowedEmailDomains: parseList(process.env.EMAIL_ALLOWED_DOMAINS),
     emailDailyLimit: emailDailyLimit(),
+    mailConnections,
   });
 
   const port = process.env.PORT || 3000;
-  const server = require('http').createServer(createApp({ inspectionService }));
+  const server = require('http').createServer(createApp({ inspectionService, mailConnections }));
   server.listen(port, () => {
     console.log(`🚀 CTPAT backend listening on port ${port} (${process.env.NODE_ENV || 'development'})`);
     console.log(`📦 Database: ${dbConnection ? 'MongoDB connected' : 'MongoDB offline'}`);

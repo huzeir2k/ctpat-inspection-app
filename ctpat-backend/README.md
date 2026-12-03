@@ -120,7 +120,56 @@ Security:
 - If the token may have leaked, or the Gmail password changed: remove the app under Google
   Account > Security > Third-party access, run `npm run gmail:auth` again and update Render.
 
-### 6. Start Development Server
+### 6. Send Reports From the User's Own Email (optional)
+
+Users can connect their Gmail or Outlook once in **Settings → Send Reports From**. Their reports
+then come from their own address and appear in their Sent folder. Users who don't connect, or
+whose provider can't be connected (Yahoo, iCloud, company mail servers), keep sending from the
+app's account with their name shown and replies going to them. It is off until switched on, and
+each provider can be switched on separately.
+
+How it stays safe:
+- The connected mailbox must be the same address the user signs in with; any other is refused
+  and nothing is stored.
+- The app may only send mail (Gmail `gmail.send`, Microsoft `Mail.Send`), never read it.
+- Permissions are stored encrypted with `MAIL_TOKEN_KEY` and tied to the user; a copy of the
+  database alone reveals nothing. The key lives only in Render's environment.
+- If a user's permission stops working, that report is sent from the app's account and the app
+  asks them to reconnect. If it is unclear whether the user's mailbox sent it (a timeout), the
+  app retries later instead, so nobody gets the report twice.
+
+**Shared settings** (Render → Environment):
+- `MAIL_TOKEN_KEY`: run `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+  and paste the output. Changing it later disconnects everyone.
+- `PUBLIC_BASE_URL`: this service's address, e.g. `https://ctpat-inspection-app.onrender.com`.
+
+**Google** (same Cloud project as the app's Gmail account):
+1. Google Auth Platform → Clients → Create client → **Web application**. Authorized redirect URI:
+   `<PUBLIC_BASE_URL>/mail/google/callback`.
+2. Data Access → Add scope `https://www.googleapis.com/auth/gmail.send`. Keep the app **In production**.
+3. Set `MAIL_CONNECT_GOOGLE=true`, `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`.
+
+Up to 100 users can connect without Google verifying the app; they see a "Google hasn't verified
+this app" warning (Advanced → Go to CTPAT Inspections). Beyond 100, Google's verification needs a
+homepage and privacy policy on a domain you own. Google Workspace admins can block unverified apps.
+
+**Microsoft**:
+1. portal.azure.com → Microsoft Entra ID → App registrations → New registration. Supported account
+   types: **any organizational directory and personal Microsoft accounts**. Redirect URI (Web):
+   `<PUBLIC_BASE_URL>/mail/microsoft/callback`.
+2. API permissions → Microsoft Graph → Delegated: `Mail.Send`, `User.Read`, `offline_access`.
+3. Certificates & secrets → New client secret. Note when it expires (at most 24 months) and
+   replace it before then, or Outlook connections stop working.
+4. Set `MAIL_CONNECT_MICROSOFT=true`, `MICROSOFT_CLIENT_ID` (Application ID),
+   `MICROSOFT_CLIENT_SECRET` (the secret's Value).
+
+Personal Outlook.com/Hotmail users can connect right away. Many company (Microsoft 365)
+organisations only allow apps from a verified publisher or need their IT admin to approve; those
+users are told so and keep sending from the app's account.
+
+The deploy log shows `📬 Users can connect: google, microsoft`, or a warning naming a missing setting.
+
+### 7. Start Development Server
 
 ```bash
 # Using nodemon (watches for changes)

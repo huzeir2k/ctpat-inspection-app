@@ -92,4 +92,34 @@ const createFakeStorage = () => {
   };
 };
 
-module.exports = { createFakeInspectionModel, createFakeStorage };
+/** In-memory stand-ins for the mail-connection stores (models/MailConnection.js). */
+const createFakeConnectionStore = () => {
+  const rows = new Map();
+  return {
+    rows,
+    get: async (userId) => (rows.has(userId) ? clone(rows.get(userId)) : null),
+    save: async (record) => {
+      rows.set(record.userId, { ...rows.get(record.userId), ...clone(record) });
+      return clone(rows.get(record.userId));
+    },
+    update: async (userId, changes) => {
+      if (rows.has(userId)) rows.set(userId, { ...rows.get(userId), ...clone(changes) });
+    },
+    remove: async (userId) => rows.delete(userId),
+  };
+};
+
+const createFakeStateStore = () => {
+  const rows = new Map();
+  return {
+    rows,
+    put: async (record) => rows.set(record.stateHash, clone(record)),
+    take: async (stateHash, now) => {
+      const row = rows.get(stateHash);
+      rows.delete(stateHash);
+      return row && row.expiresAt > now ? row : null;
+    },
+  };
+};
+
+module.exports = { createFakeInspectionModel, createFakeStorage, createFakeConnectionStore, createFakeStateStore };
