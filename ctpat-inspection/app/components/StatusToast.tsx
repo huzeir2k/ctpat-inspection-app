@@ -36,28 +36,8 @@ const toMessage = (event: OutboxEvent, wantsUpdates: boolean): Message | null =>
         text: `Back online. Sending ${event.count} waiting ${event.count === 1 ? 'inspection' : 'inspections'}…`,
       };
     case 'sent': {
-      const { item } = event;
-      // Always shown: the inspector should reconnect, or every report comes from the app account.
-      if (item.recipientEmail && item.connectionProblem) {
-        return {
-          kind: 'problem',
-          text: `${nameOf(item)} was emailed from the app's account because your email connection stopped working. Reconnect it in Settings.`,
-          open: '/settings',
-        };
-      }
-      // Reports are emailed from the inspector's own mail app, which only they can open:
-      // always say so, since it waits for them.
-      if (!item.recipientEmail) {
-        return { kind: 'success', text: `${nameOf(item)} was uploaded. Open History to email it.`, open: '/history' };
-      }
-      if (!wantsUpdates) return null;
-      const from = item.emailedAs === 'user' && item.emailedFrom ? ` from ${item.emailedFrom}` : '';
-      return {
-        kind: 'success',
-        text: item.recipientEmail
-          ? `${nameOf(item)} was sent and emailed to ${item.recipientEmail}${from}.`
-          : `${nameOf(item)} was sent.`,
-      };
+      // Always shown: the report is emailed from the inspector's own mail app, so it waits for them.
+      return { kind: 'success', text: `${nameOf(event.item)} was uploaded. Open History to email it.`, open: '/history' };
     }
     case 'needs_attention':
       // Always shown: the inspector has to do something about it.

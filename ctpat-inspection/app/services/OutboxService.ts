@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import * as FileSystem from 'expo-file-system/legacy';
 import { AppState, Platform } from 'react-native';
-import { newOutboxId, OutboxItem, OutboxSummary, sendItem } from '../models/outbox';
+import { newOutboxId, OutboxItem, OutboxSummary, releaseSavedItems, sendItem } from '../models/outbox';
 import ApiService from './ApiService';
 import StorageService from './StorageService';
 import SupabaseAuthService from './SupabaseAuthService';
@@ -100,7 +100,7 @@ class OutboxService {
         console.error('Could not read the outbox:', error);
         return [];
       })
-      .then((items) => (this.items ??= items));
+      .then((items) => (this.items ??= releaseSavedItems(items)));
     return this.loading;
   }
 

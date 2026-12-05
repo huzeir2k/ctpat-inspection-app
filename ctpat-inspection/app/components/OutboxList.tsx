@@ -10,7 +10,7 @@ import Icon from "./Icon";
 
 const describeStatus = (item: OutboxItem): string => {
   if (item.status === "needs_attention") return item.lastError || "The server did not accept this inspection.";
-  if (item.inspectionId) return "Saved. The email will be sent automatically.";
+  if (item.inspectionId) return "Saved. Finishing up automatically.";
   return "Waiting for signal. It will be sent automatically.";
 };
 

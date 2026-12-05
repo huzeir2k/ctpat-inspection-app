@@ -27,11 +27,12 @@ export interface OutboxItem {
   /** The account that submitted it. Items are only ever sent with that account's sign-in. */
   userId: string;
   submission: object;
+  /** Only set by older versions of the app, which asked the server to email the report. */
   recipientEmail: string;
   summary: OutboxSummary;
   queuedAt: string;
   status: OutboxStatus;
-  /** Set once the server has saved the inspection; after that only the email is left. */
+  /** Set once the server has saved the inspection. */
   inspectionId?: string;
   summaryId?: string;
   /** Server-side email failures so far (lost connections and rate limits are not counted). */
@@ -50,11 +51,17 @@ type ApiResult =
   | { success: true; data: any }
   | { success: false; error: { message: string; statusCode: number } };
 
-/** The two backend calls the outbox makes. ApiService provides them. */
+/** The backend call the outbox makes. ApiService provides it. */
 export interface OutboxApi {
   createInspection(submission: object, idempotencyKey: string): Promise<ApiResult>;
-  sendInspectionEmail(inspectionId: string, recipientEmail: string): Promise<ApiResult>;
 }
+
+/**
+ * Items queued by older versions of the app may be saved on the server but stuck waiting for
+ * an email the server can no longer send. They are done: put them back in line to finish.
+ */
+export const releaseSavedItems = (items: OutboxItem[]): OutboxItem[] =>
+  items.map((item) => (item.inspectionId && item.status === 'needs_attention' ? { ...item, status: 'pending', lastError: undefined } : item));
 
 /**
  * sent: nothing left to do.
@@ -79,8 +86,8 @@ export const newOutboxId = (now: Date = new Date()): string =>
   `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 /**
- * Moves one item as far as it can go: save the inspection, then email it.
- * Never throws for a failed request; the returned item records what happened.
+ * Saves one item on the server. Reports are emailed from the inspector's own mail app, so once
+ * the server has the inspection there is nothing left to do. Never throws for a failed request; the returned item records what happened.
  */
 export const sendItem = async (
   queued: OutboxItem,
@@ -101,28 +108,6 @@ export const sendItem = async (
       inspectionId: response.data.inspectionId,
       summaryId: response.data.summaryId,
       lastError: undefined,
-    };
-  }
-
-  if (item.recipientEmail) {
-    const response = await api.sendInspectionEmail(item.inspectionId!, item.recipientEmail);
-    if (!response.success) {
-      const { statusCode, message } = response.error;
-      const result = classifyFailure(statusCode);
-      const emailAttempts = statusCode >= 500 ? item.emailAttempts + 1 : item.emailAttempts;
-      const lastError = `Saved, but the email was not sent: ${message}`;
-      if (result === 'rejected' || emailAttempts >= MAX_EMAIL_ATTEMPTS) {
-        return { item: { ...item, emailAttempts, lastError, status: 'needs_attention' }, result: 'rejected' };
-      }
-      return { item: { ...item, emailAttempts, lastError }, result };
-    }
-    // Older servers answer without these fields; then nothing is shown about the sender.
-    const sent = response.data ?? {};
-    item = {
-      ...item,
-      ...(sent.sentAs === 'user' || sent.sentAs === 'app' ? { emailedAs: sent.sentAs } : {}),
-      ...(typeof sent.from === 'string' ? { emailedFrom: sent.from } : {}),
-      ...(sent.connectionProblem === true ? { connectionProblem: true } : {}),
     };
   }
 
