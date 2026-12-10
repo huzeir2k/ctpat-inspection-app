@@ -77,6 +77,7 @@ const fillField = async (page, field, selectedChoices) => {
       await group.getByText('Add Signature', { exact: true }).click();
       await page.getByPlaceholder('Type your signature here...').fill(SAMPLE.name);
       await page.getByText('Save Signature', { exact: true }).click();
+      await answerDialog(page, 'Success'); // "Signature saved successfully", as on phones
       await group.getByText(`✓ Signed: ${SAMPLE.name}`).waitFor(); // scoped: a form has two signatures
       // Wait for the modal's slide-out to finish; input typed while it closes can be lost.
       await page.getByPlaceholder('Type your signature here...').waitFor({ state: 'detached' });
@@ -111,6 +112,16 @@ const fillSignoff = async (page, form) => {
     await fillField(page, field, chosen);
   }
   return chosen;
+};
+
+/** Answers the in-app dialog the web shows in place of Alert.alert. Returns its text. */
+const answerDialog = async (page, title, button = 'OK') => {
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByText(title, { exact: true }).waitFor();
+  const text = await dialog.innerText();
+  await dialog.getByText(button, { exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  return text;
 };
 
 const submit = async (page) => {
@@ -232,6 +243,7 @@ const offlineScenario = async (page, servers) => {
   page.on('request', count);
   await page.getByText('Submit Inspection', { exact: true }).click();
   await formCleared();
+  await answerDialog(page, 'Saved on this device');
   page.off('request', count);
   assert.equal(attempts, 0, 'nothing is sent without signal');
   assert.equal(await outboxLength(page), 1, 'the inspection is kept on the device');
@@ -248,6 +260,7 @@ const offlineScenario = async (page, servers) => {
   await page.route('**/api/inspections', (route) => route.abort('connectionrefused'));
   await page.getByText('Submit Inspection', { exact: true }).click();
   await formCleared();
+  await answerDialog(page, 'Saved on this device');
   assert.equal(await outboxLength(page), 1, 'kept while the server is unreachable');
 
   await page.goto(`${APP}/history`);
@@ -286,6 +299,7 @@ const expiredOfflineScenario = async (browser, servers) => {
   await context.setOffline(true);
   await page.getByText('Submit Inspection', { exact: true }).click();
   await page.getByText(`Checklist (0/${form.checklist.length})`).waitFor();
+  await answerDialog(page, 'Saved on this device');
   assert.equal(await outboxLength(page), 1, 'queued although the token had expired');
 
   // Signal returns: the sign-in is renewed and the inspection sent.
@@ -296,6 +310,42 @@ const expiredOfflineScenario = async (browser, servers) => {
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('ctpat_outbox') || '[]').length === 0);
   assert.equal(servers.Inspection.store.at(-1).values.freightBillNumber, 'FB-EXPIRED-1');
   console.log('ok  expired sign-in without signal: still signed in, inspection queued, sent when the signal returned');
+  await context.close();
+};
+
+// ---------------------------------------------------------------------------
+// Messages on the web: react-native-web drops Alert.alert, so a Submit with a field missing
+// looked like nothing happened. The app shows them as an in-app dialog instead.
+// ---------------------------------------------------------------------------
+
+const webDialogScenario = async (browser, servers) => {
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  await context.addInitScript(sessionScript(servers.accessToken));
+  const page = await context.newPage();
+  const form = listForms().at(-1);
+  let creates = 0;
+  page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/api/inspections') && (creates += 1));
+
+  await page.goto(APP);
+  await page.getByText('Start Inspection', { exact: true }).click();
+  await chooseForm(page, form);
+  await tickChecklist(page, form);
+  await page.getByText('Sign Off', { exact: true }).click();
+  await page.getByText('Submit Inspection', { exact: true }).click();
+
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByText('Missing Information', { exact: true }).waitFor();
+  const text = await dialog.innerText();
+  const signatures = form.fields.filter((f) => f.required && !f.showWhen && f.type === 'signature');
+  assert.ok(signatures.length > 0);
+  for (const field of signatures) assert.ok(text.includes(`• ${field.label}`), `the dialog lists ${field.label}`);
+  assert.equal(creates, 0, 'nothing is sent while fields are missing');
+  await page.screenshot({ path: path.join(SCREENSHOTS, 'web-missing-information.png') });
+
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByText('Submit Inspection', { exact: true }).waitFor();
+  console.log('ok  web: Submit with missing fields explains what is missing in a dialog');
   await context.close();
 };
 
@@ -325,9 +375,11 @@ const settingsScenario = async (browser, servers) => {
   await page.getByPlaceholder('Enter your full name').fill('  Maria Gonzalez ');
   await page.getByPlaceholder('Enter company name').fill('ACME Trucking');
   await page.getByText('Save Inspector Information', { exact: true }).click();
+  await answerDialog(page, 'Saved');
   await page.getByText('Add Email', { exact: true }).click();
   await page.getByPlaceholder('example@ctpat.gov').fill('dispatch@example.com');
   await page.getByText('Save Email', { exact: true }).click();
+  await answerDialog(page, 'Saved');
   await page.getByText('Current Email').waitFor();
 
   // A new inspection starts with them filled in.
@@ -348,9 +400,14 @@ const settingsScenario = async (browser, servers) => {
   page.on('request', (r) => {
     if (r.url().endsWith('/send-email')) serverEmailed = true;
   });
-  const download = page.waitForEvent('download');
   const response = await submit(page);
   assert.equal(response.status(), 201);
+  // Browsers only open the mail program right after a click, so the web asks for one.
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByText('Inspection Submitted').waitFor();
+  const download = page.waitForEvent('download');
+  await dialog.getByText('Email Report', { exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
   assert.match((await download).suggestedFilename(), /\.pdf$/, 'the report PDF is downloaded to attach');
   await page.waitForFunction(() => window.__opened.some((url) => url.startsWith('mailto:')));
   const mailto = new URL((await page.evaluate(() => window.__opened)).find((url) => url.startsWith('mailto:')));
@@ -368,6 +425,7 @@ const settingsScenario = async (browser, servers) => {
     await page.context().setOffline(true);
     await page.getByText('Submit Inspection', { exact: true }).click();
     await page.getByText(`Checklist (0/${form.checklist.length})`).waitFor();
+    await answerDialog(page, 'Saved on this device');
     const sent = page.waitForResponse(isCreate);
     await page.context().setOffline(false);
     await sent;
@@ -456,14 +514,16 @@ const run = async () => {
       const watch = (request) => request.method() === 'POST' && request.url().endsWith('/api/inspections') && (reachedServer = true);
       page.on('request', watch);
       await page.getByText('Submit Inspection', { exact: true }).click();
-      await page.waitForTimeout(400);
+      const missing = await answerDialog(page, 'Missing Information');
       page.off('request', watch);
       assert.equal(reachedServer, false, `${form.id}: blank freight bill must be stopped by the app`);
+      assert.match(missing, /Freight Bill/, `${form.id}: the dialog names the missing field`);
 
       await freightInput.fill(FREIGHT_BILL);
       await page.screenshot({ path: path.join(SCREENSHOTS, `${form.id}-signoff.png`), fullPage: true });
       const response = await submit(page);
       assert.equal(response.status(), 201, `${form.id}: server accepted the submission (${await response.text()})`);
+      await answerDialog(page, 'Inspection Submitted');
 
       const record = servers.Inspection.store.at(-1);
       assert.equal(record.formId, form.id);
@@ -486,6 +546,7 @@ const run = async () => {
 
     await offlineScenario(page, servers);
     await expiredOfflineScenario(browser, servers);
+    await webDialogScenario(browser, servers);
     await settingsScenario(browser, servers);
     await connectionStatusScenario(browser, servers);
 

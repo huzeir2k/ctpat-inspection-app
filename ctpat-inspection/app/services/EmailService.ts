@@ -40,11 +40,14 @@ class EmailService {
     const { subject, body } = compose(report);
 
     if (Platform.OS === "web") {
-      await PdfService.downloadInspectionPdf(report.inspectionId);
+      // Open the mail program first, while the click that asked for it still counts:
+      // browsers block it once the PDF download has taken a moment.
       const query = `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(
         `${body}\n\n(Attach the PDF that was just downloaded.)`
       )}`;
-      await Linking.openURL(`mailto:${encodeURIComponent(report.recipientEmail)}?${query}`);
+      const opened = Linking.openURL(`mailto:${encodeURIComponent(report.recipientEmail)}?${query}`);
+      await PdfService.downloadInspectionPdf(report.inspectionId);
+      await opened;
       return;
     }
 

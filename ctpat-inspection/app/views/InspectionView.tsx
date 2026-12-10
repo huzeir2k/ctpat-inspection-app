@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { Alert, Platform, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import AppButton from "../components/AppButton";
 import AppHeader from "../components/AppHeader";
 import Text from "../components/AppText";
@@ -157,7 +157,17 @@ export default function InspectionView() {
 
       const sent = waiting ? undefined : OutboxService.getSent(id);
       if (sent) {
-        if (recipient) {
+        if (recipient && Platform.OS === "web") {
+          // Browsers block opening the mail program unless it follows a click, and the
+          // submission took a while: let the user click to open it.
+          Alert.alert("Inspection Submitted", `${form.label}\n${sent.summaryId ?? ""}`, [
+            viewPdfButton(sent.inspectionId),
+            {
+              text: "Email Report",
+              onPress: () => emailFromPhone(sent.inspectionId, sent.summaryId ?? "", recipient, printName, form.label),
+            },
+          ]);
+        } else if (recipient) {
           // Straight into the mail app with the report attached.
           await emailFromPhone(sent.inspectionId, sent.summaryId ?? "", recipient, printName, form.label);
           Alert.alert(

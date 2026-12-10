@@ -5,11 +5,16 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import type { Session } from '@supabase/supabase-js';
+import AlertHost from './components/AlertHost';
 import StatusToast from './components/StatusToast';
 import ApiService from './services/ApiService';
 import OutboxService from './services/OutboxService';
 import SettingsService from './services/SettingsService';
 import SupabaseAuthService from './services/SupabaseAuthService';
+import { installWebAlert } from './services/WebAlert';
+
+// On the web Alert.alert does nothing by itself; show its messages as an in-app dialog.
+installWebAlert();
 
 // Keep the native splash screen up until we know whether someone is signed in, so the
 // home screen never flashes before the login screen.
@@ -156,6 +161,7 @@ export default function RootLayout() {
       </Stack>
       {/* Says what happened to inspections sent in the background. */}
       {canUseApp && <StatusToast />}
+      <AlertHost />
     </>
   );
 }
