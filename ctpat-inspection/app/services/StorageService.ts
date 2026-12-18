@@ -20,7 +20,6 @@ export interface HistoryEntry {
 class StorageService {
   private readonly INSPECTION_HISTORY_KEY = 'ctpat_inspection_history';
   private readonly DRAFT_KEY_PREFIX = 'ctpat_draft_';
-  private readonly SETTINGS_KEY = 'ctpat_settings';
 
   private draftKey(formId: string): string {
     return `${this.DRAFT_KEY_PREFIX}${formId}`;
@@ -86,31 +85,6 @@ class StorageService {
   }
 
   /**
-   * Save application settings
-   */
-  async saveSettings(settings: Record<string, any>): Promise<void> {
-    try {
-      await AsyncStorage.setItem(this.SETTINGS_KEY, JSON.stringify(settings));
-    } catch (error) {
-      console.error('Error saving settings:', error);
-      throw new Error('Failed to save settings');
-    }
-  }
-
-  /**
-   * Load application settings
-   */
-  async loadSettings(): Promise<Record<string, any> | null> {
-    try {
-      const data = await AsyncStorage.getItem(this.SETTINGS_KEY);
-      return data ? JSON.parse(data) : null;
-    } catch (error) {
-      console.error('Error loading settings:', error);
-      return null;
-    }
-  }
-
-  /**
    * Get statistics about inspections
    */
   async getInspectionStats(): Promise<{
@@ -130,15 +104,6 @@ class StorageService {
       }).length,
       thisWeek: history.filter((entry) => new Date(entry.completedAt) >= weekAgo).length,
     };
-  }
-
-  /**
-   * Clear all data (for debugging/reset)
-   */
-  async clearAllData(): Promise<void> {
-    const keys = await AsyncStorage.getAllKeys();
-    const draftKeys = keys.filter((key) => key.startsWith(this.DRAFT_KEY_PREFIX));
-    await AsyncStorage.multiRemove([this.INSPECTION_HISTORY_KEY, this.SETTINGS_KEY, ...draftKeys]);
   }
 }
 

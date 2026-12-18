@@ -33,11 +33,9 @@ const queued = (overrides = {}) => ({
   id: 'key-1',
   userId: 'user-1',
   submission: { formId: 'flatbed-6' },
-  recipientEmail: '',
   summary: { formId: 'flatbed-6' },
   queuedAt: '2026-11-30T10:00:00.000Z',
   status: 'pending',
-  emailAttempts: 0,
   ...overrides,
 });
 

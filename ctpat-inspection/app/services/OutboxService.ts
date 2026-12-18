@@ -60,7 +60,7 @@ type Listener = (items: OutboxItem[]) => void;
 /**
  * What happened while sending, for the in-app messages:
  * back_online: there was no signal (or no server) before; now the waiting items are being sent.
- * sent: an item reached the server, and its email went out if it had one.
+ * sent: an item reached the server.
  * needs_attention: an item stopped and needs the user (see History).
  */
 export type OutboxEvent =
@@ -72,9 +72,6 @@ type EventListener = (event: OutboxEvent) => void;
 export interface SentInspection {
   inspectionId: string;
   summaryId: string;
-  emailedAs?: 'user' | 'app';
-  emailedFrom?: string;
-  connectionProblem?: boolean;
 }
 
 class OutboxService {
@@ -148,7 +145,7 @@ class OutboxService {
    * Stores a finished inspection on the device. Once this resolves, the inspection is safe
    * even with no signal; call flush() to try sending it. Throws if the device cannot store it.
    */
-  async enqueue(entry: { submission: object; recipientEmail: string; summary: OutboxSummary }): Promise<OutboxItem> {
+  async enqueue(entry: { submission: object; summary: OutboxSummary }): Promise<OutboxItem> {
     const session = await SupabaseAuthService.getSession();
     if (!session) throw new Error('You are signed out. Please sign in again.');
 
@@ -158,7 +155,6 @@ class OutboxService {
       userId: session.user.id,
       queuedAt: new Date().toISOString(),
       status: 'pending',
-      emailAttempts: 0,
     };
     await this.update((items) => [...items, item]);
     return item;
@@ -249,15 +245,9 @@ class OutboxService {
 
   /** Moves a saved inspection from the outbox to the local history. */
   private async finish(item: OutboxItem): Promise<void> {
-    this.sent.set(item.id, {
-      inspectionId: item.inspectionId!,
-      summaryId: item.summaryId!,
-      emailedAs: item.emailedAs,
-      emailedFrom: item.emailedFrom,
-      connectionProblem: item.connectionProblem,
-    });
+    this.sent.set(item.id, { inspectionId: item.inspectionId!, summaryId: item.summaryId! });
     // The local history is only a convenience (the server has the record), so a failure here
-    // must not keep the item in the outbox, where it would be emailed again.
+    // must not keep the item in the outbox.
     await StorageService.addToHistory({
       id: item.inspectionId!,
       formId: item.summary.formId,
@@ -272,17 +262,17 @@ class OutboxService {
     await this.update((items) => items.filter((existing) => existing.id !== item.id));
   }
 
-  /** Puts an item that needed attention back in line, with a fresh set of email attempts. */
+  /** Puts an item that needed attention back in line. */
   async retry(id: string): Promise<void> {
     await this.update((items) =>
-      items.map((item) => (item.id === id ? { ...item, status: 'pending', emailAttempts: 0, lastError: undefined } : item))
+      items.map((item) => (item.id === id ? { ...item, status: 'pending', lastError: undefined } : item))
     );
     await this.flush();
   }
 
   /**
-   * Takes an item out of the outbox. One the server already saved goes to the history without
-   * its email; one the server never saved is deleted for good.
+   * Takes an item out of the outbox. One the server already saved goes to the history; one the
+   * server never saved is deleted for good.
    */
   async remove(id: string): Promise<void> {
     const item = await this.get(id);

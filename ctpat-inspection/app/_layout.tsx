@@ -48,13 +48,7 @@ const handleOpenedLink = async (url: string | null) => {
 };
 
 /** Keeps ApiService's bearer token in step with the signed-in session. */
-const applySession = (session: Session | null) => {
-  if (session) {
-    ApiService.initialize(session.access_token);
-  } else {
-    ApiService.setToken('');
-  }
-};
+const applySession = (session: Session | null) => ApiService.setToken(session?.access_token ?? '');
 
 export default function RootLayout() {
   // undefined = still checking, null = signed out, Session = signed in
@@ -139,7 +133,6 @@ export default function RootLayout() {
           <Stack.Screen name="inspection" />
           <Stack.Screen name="history" />
           <Stack.Screen name="settings" />
-          <Stack.Screen name="mail-connected" />
         </Stack.Protected>
         {/* Signed in by a recovery or invitation link: only the new-password screen exists. */}
         <Stack.Protected guard={isSignedIn && mustChoosePassword}>

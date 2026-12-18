@@ -27,24 +27,14 @@ export interface OutboxItem {
   /** The account that submitted it. Items are only ever sent with that account's sign-in. */
   userId: string;
   submission: object;
-  /** Only set by older versions of the app, which asked the server to email the report. */
-  recipientEmail: string;
   summary: OutboxSummary;
   queuedAt: string;
   status: OutboxStatus;
   /** Set once the server has saved the inspection. */
   inspectionId?: string;
   summaryId?: string;
-  /** Server-side email failures so far (lost connections and rate limits are not counted). */
-  emailAttempts: number;
   lastError?: string;
   lastAttemptAt?: string;
-  /** Who the email came from: the user's own connected mailbox, or the app's account. */
-  emailedAs?: 'user' | 'app';
-  /** The sending address when it was the user's own mailbox. */
-  emailedFrom?: string;
-  /** The user's mailbox connection stopped working, so the app's account sent it instead. */
-  connectionProblem?: boolean;
 }
 
 type ApiResult =
@@ -71,9 +61,6 @@ export const releaseSavedItems = (items: OutboxItem[]): OutboxItem[] =>
  */
 export type SendResult = 'sent' | 'retry' | 'signed_out' | 'rejected';
 
-/** After this many server-side email failures, stop and let the user decide. */
-export const MAX_EMAIL_ATTEMPTS = 5;
-
 /** statusCode 0 is what ApiService reports when the request never got an answer. */
 export const classifyFailure = (statusCode: number): Exclude<SendResult, 'sent'> => {
   if (statusCode === 401) return 'signed_out';
@@ -87,7 +74,8 @@ export const newOutboxId = (now: Date = new Date()): string =>
 
 /**
  * Saves one item on the server. Reports are emailed from the inspector's own mail app, so once
- * the server has the inspection there is nothing left to do. Never throws for a failed request; the returned item records what happened.
+ * the server has the inspection there is nothing left to do. Never throws for a failed request;
+ * the returned item records what happened.
  */
 export const sendItem = async (
   queued: OutboxItem,

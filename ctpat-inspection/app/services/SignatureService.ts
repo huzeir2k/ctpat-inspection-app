@@ -183,29 +183,6 @@ class SignatureService {
       throw new Error('Failed to delete signature');
     }
   }
-
-  /**
-   * Clear all signatures
-   */
-  async clearAllSignatures(): Promise<void> {
-    if (this.isWeb) {
-      this.webSignatures.clear();
-      console.log('All signatures cleared from web storage');
-      return;
-    }
-
-    try {
-      const dirInfo = await FileSystem.getInfoAsync(this.SIGNATURES_DIR);
-      
-      if (dirInfo.exists) {
-        await FileSystem.deleteAsync(this.SIGNATURES_DIR);
-        console.log('✓ All signatures cleared');
-      }
-    } catch (error) {
-      console.error('Error clearing signatures:', error);
-      throw new Error('Failed to clear signatures');
-    }
-  }
 }
 
 export default new SignatureService();

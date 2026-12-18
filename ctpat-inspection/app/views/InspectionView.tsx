@@ -125,7 +125,6 @@ export default function InspectionView() {
     try {
       ({ id } = await OutboxService.enqueue({
         submission: { ...toSubmission(form, draft), ...(companyName && { companyName }) },
-        recipientEmail: "",
         summary: {
           formId: form.id,
           freightBillNumber: String(draft.values.freightBillNumber ?? ""),

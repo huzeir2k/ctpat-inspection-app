@@ -1,7 +1,4 @@
-/**
- * API Service for Backend Integration
- * Handles all communication with the CTPAT inspection backend
- */
+/** All communication with the CTPAT inspection backend. */
 
 export interface ApiErrorResponse {
   success: false;
@@ -19,104 +16,69 @@ export interface ApiSuccessResponse<T = any> {
 
 export type ApiResponse<T = any> = ApiSuccessResponse<T> | ApiErrorResponse;
 
-export type MailProvider = 'google' | 'microsoft';
-
-export interface MailConnectionStatus {
-  available: boolean;
-  /** Providers the server has switched on. */
-  providers: MailProvider[];
-  /** Who hosts the user's sign-in address, as far as the server can tell. */
-  suggested: MailProvider | 'other' | 'unknown';
-  connection: { provider: MailProvider; email: string; status: 'active' | 'revoked' } | null;
-}
-
 // Build-time default; can be overridden at runtime via setBaseUrl() (e.g. a user-configurable setting)
 const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
-/** Must stay above the backend's EMAIL_TIMEOUT_MS (15 s by default) plus reading the PDF. */
-const SEND_EMAIL_TIMEOUT_MS = 45000;
+interface RequestLogEntry {
+  timestamp: string;
+  method: string;
+  endpoint: string;
+  /** 0 when the request never got an answer. */
+  status: number;
+  duration: number;
+}
+
+/** Only the latest requests are kept, so a long session does not use more and more memory. */
+const MAX_LOG_ENTRIES = 100;
+
+const REQUEST_TIMEOUT_MS = 30000;
 
 class ApiService {
   private token: string | null = null;
   private baseUrl: string = DEFAULT_API_URL;
   private requestCount = 0;
-  private requestLog: Array<{
-    timestamp: string;
-    method: string;
-    endpoint: string;
-    status: number;
-    duration: number;
-  }> = [];
+  private requestLog: RequestLogEntry[] = [];
 
-  /**
-   * Initialize API service with authentication token
-   */
-  initialize(token: string): void {
-    this.token = token;
-    console.log('✓ API Service initialized with token:', token.substring(0, 8) + '...');
-  }
-
-  /**
-   * Set or update authentication token
-   */
+  /** An empty token means signed out. */
   setToken(token: string): void {
     this.token = token;
-    console.log('✓ API token updated');
   }
 
-  /**
-   * Get current token
-   */
-  getToken(): string | null {
-    return this.token;
-  }
-
-  /**
-   * Check if authenticated
-   */
   isAuthenticated(): boolean {
-    return this.token !== null && this.token.length > 0;
+    return Boolean(this.token);
   }
 
-  /**
-   * Override the backend base URL at runtime (e.g. from the Settings screen)
-   */
+  /** Overrides the built-in server address (Settings > Advanced). */
   setBaseUrl(url: string): void {
     this.baseUrl = url.trim().replace(/\/+$/, '');
-    console.log('✓ API base URL set to:', this.baseUrl);
   }
 
-  /**
-   * Get the currently active backend base URL
-   */
   getBaseUrl(): string {
     return this.baseUrl;
   }
 
-  /**
-   * Get the build-time default backend URL (used for "reset to default")
-   */
   getDefaultBaseUrl(): string {
     return DEFAULT_API_URL;
   }
 
-  /**
-   * Make authenticated API request
-   */
+  private logRequest(method: string, endpoint: string, status: number, duration: number): void {
+    this.requestLog = [
+      ...this.requestLog.slice(1 - MAX_LOG_ENTRIES),
+      { timestamp: new Date().toISOString(), method, endpoint, status, duration },
+    ];
+  }
+
   private async request<T = any>(
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'DELETE',
     endpoint: string,
     body?: any,
-    options?: {
-      idempotencyKey?: string;
-      timeout?: number;
-    }
+    options?: { idempotencyKey?: string }
   ): Promise<ApiResponse<T>> {
     if (!this.token) {
       return {
         success: false,
         error: {
-          message: 'Not authenticated. Call ApiService.initialize() first.',
+          message: 'Not authenticated. Please sign in again.',
           statusCode: 401,
         },
       };
@@ -137,10 +99,7 @@ class ApiService {
       }
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        options?.timeout || 30000
-      );
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
       const response = await fetch(url, {
         method,
@@ -156,14 +115,7 @@ class ApiService {
 
       const data = await response.json();
 
-      // Log request
-      this.requestLog.push({
-        timestamp: new Date().toISOString(),
-        method,
-        endpoint,
-        status: response.status,
-        duration,
-      });
+      this.logRequest(method, endpoint, response.status, duration);
 
       if (!response.ok) {
         console.error(`❌ API ${method} ${endpoint} [${response.status}]:`, data.error?.message);
@@ -176,19 +128,10 @@ class ApiService {
         };
       }
 
-      console.log(`✓ API ${method} ${endpoint} [${response.status}] (${duration}ms)`);
       return data;
     } catch (error: any) {
-      const duration = Date.now() - startTime;
       console.error(`❌ API ${method} ${endpoint} error:`, error.message);
-
-      this.requestLog.push({
-        timestamp: new Date().toISOString(),
-        method,
-        endpoint,
-        status: 0,
-        duration,
-      });
+      this.logRequest(method, endpoint, 0, Date.now() - startTime);
 
       return {
         success: false,
@@ -208,9 +151,7 @@ class ApiService {
     return this.request('POST', '/api/inspections', submission, { idempotencyKey });
   }
 
-  /**
-   * List the signed-in user's inspections, newest first
-   */
+  /** The signed-in user's inspections, newest first. */
   async getInspections(filters?: {
     page?: number;
     limit?: number;
@@ -226,53 +167,8 @@ class ApiService {
     return this.request('GET', `/api/inspections${query}`);
   }
 
-  /**
-   * Get inspection by ID
-   */
-  async getInspection(id: string): Promise<ApiResponse<any>> {
-    return this.request('GET', `/api/inspections/${encodeURIComponent(id)}`);
-  }
-
-  /**
-   * Delete inspection
-   */
   async deleteInspection(id: string): Promise<ApiResponse<any>> {
     return this.request('DELETE', `/api/inspections/${encodeURIComponent(id)}`);
-  }
-
-  /**
-   * Email the stored PDF of an inspection. The server chooses the mail settings.
-   * Waits longer than the server's own email time limit (15 s), so the app always gets the
-   * real answer: giving up early and retrying could email the same report twice.
-   */
-  async sendInspectionEmail(
-    inspectionId: string,
-    recipientEmail: string
-  ): Promise<ApiResponse<any>> {
-    return this.request(
-      'POST',
-      `/api/inspections/${encodeURIComponent(inspectionId)}/send-email`,
-      { recipientEmail },
-      { timeout: SEND_EMAIL_TIMEOUT_MS }
-    );
-  }
-
-  /**
-   * Whether the user can send reports from their own mailbox, and if they connected one.
-   * Servers without the feature answer 404.
-   */
-  async getMailConnection(): Promise<ApiResponse<MailConnectionStatus>> {
-    return this.request('GET', '/api/mail/connection');
-  }
-
-  /** Returns the Google or Microsoft sign-in address to open in the browser. */
-  async startMailConnect(provider: MailProvider, returnUrl: string): Promise<ApiResponse<{ url: string }>> {
-    return this.request('POST', `/api/mail/${encodeURIComponent(provider)}/start`, { returnUrl });
-  }
-
-  /** Stops sending from the user's own mailbox and withdraws the app's permission. */
-  async disconnectMail(): Promise<ApiResponse<{ connection: null }>> {
-    return this.request('DELETE', '/api/mail/connection');
   }
 
   /**
@@ -283,30 +179,20 @@ class ApiService {
     return this.request('POST', '/api/account/password-changed');
   }
 
-  /**
-   * Get inspection statistics
-   */
   async getStatistics(): Promise<ApiResponse<any>> {
     return this.request('GET', '/api/inspections/stats/summary');
   }
 
-  /**
-   * Render a PDF from the data entered so far (nothing is saved).
-   */
+  /** Renders a PDF from the data entered so far (nothing is saved). */
   async previewPdf(submission: object): Promise<ArrayBuffer> {
     return this.requestPdf('POST', '/api/inspections/preview', submission);
   }
 
-  /**
-   * Download the stored PDF of a submitted inspection.
-   */
   async getInspectionPdf(id: string): Promise<ArrayBuffer> {
     return this.requestPdf('GET', `/api/inspections/${encodeURIComponent(id)}/pdf`);
   }
 
-  /**
-   * Request a PDF as raw bytes. PDFs are binary, so they must never be read as text.
-   */
+  /** PDFs are binary, so they must never be read as text. */
   private async requestPdf(method: 'GET' | 'POST', endpoint: string, body?: object): Promise<ArrayBuffer> {
     if (!this.token) {
       throw new Error('Not authenticated. Please sign in again.');
@@ -329,9 +215,6 @@ class ApiService {
   }
 
   /**
-   * Health check
-   */
-  /**
    * Whether the server answers. Uses /api/status, not /health: ad blockers often block
    * addresses containing "health". Gives up after `timeoutMs` (a sleeping Render server can
    * take most of a minute to wake up).
@@ -350,9 +233,6 @@ class ApiService {
     }
   }
 
-  /**
-   * Get request statistics
-   */
   getRequestStats() {
     return {
       totalRequests: this.requestCount,
@@ -363,25 +243,16 @@ class ApiService {
               this.requestLog.length
           )
         : 0,
-      recentLogs: this.requestLog.slice(-10),
     };
   }
 
-  /**
-   * Clear request logs
-   */
   clearLogs(): void {
     this.requestLog = [];
-    console.log('✓ Request logs cleared');
   }
 
-  /**
-   * Export request logs
-   */
   exportLogs(): string {
     return JSON.stringify(this.requestLog, null, 2);
   }
 }
 
-// Export singleton instance
 export default new ApiService();
