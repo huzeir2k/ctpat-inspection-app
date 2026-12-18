@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import AuthButton from './components/AuthButton';
-import AuthField from './components/AuthField';
 import AuthScreen from './components/AuthScreen';
-import PasswordRules from './components/PasswordRules';
+import NewPasswordField from './components/NewPasswordField';
 import useAuthSubmit from './components/useAuthSubmit';
-import { PASSWORD_MAX_LENGTH, checkPassword } from './models/passwordRules';
+import { checkPassword } from './models/passwordRules';
 import SupabaseAuthService from './services/SupabaseAuthService';
 
 /**
@@ -16,7 +15,6 @@ import SupabaseAuthService from './services/SupabaseAuthService';
 export default function NewPasswordScreen() {
   const [email, setEmail] = useState<string | null>(null);
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const { notice, isSubmitting, submit, showError, clearNotice } = useAuthSubmit();
 
   useEffect(() => {
@@ -38,24 +36,16 @@ export default function NewPasswordScreen() {
       subtitle={email ? `For ${email}. You will use it to sign in from now on.` : 'You will use it to sign in from now on.'}
       notice={notice}
     >
-      <AuthField
+      <NewPasswordField
         label="New password"
         value={password}
         onChangeText={(value) => {
           setPassword(value);
           if (notice) clearNotice();
         }}
-        secureTextEntry={!showPassword}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="new-password"
-        maxLength={PASSWORD_MAX_LENGTH + 1}
-        returnKeyType="go"
         onSubmitEditing={handleSave}
         editable={!isSubmitting}
-        action={{ label: showPassword ? 'Hide' : 'Show', onPress: () => setShowPassword((shown) => !shown) }}
       />
-      <PasswordRules password={password} />
 
       <AuthButton title="Save new password" icon="lock-reset" onPress={handleSave} isLoading={isSubmitting} />
       <AuthButton title="Cancel and sign out" variant="link" onPress={() => SupabaseAuthService.signOut()} disabled={isSubmitting} />

@@ -30,11 +30,6 @@ export default function OutboxList({ items }: { items: OutboxItem[] }) {
   };
 
   const discard = (item: OutboxItem) => {
-    if (item.inspectionId) {
-      // Already on the server; only the email is given up.
-      OutboxService.remove(item.id);
-      return;
-    }
     Alert.alert(
       "Discard Inspection",
       "This inspection was never sent. Discarding it deletes it from this device for good. Continue?",
@@ -76,8 +71,8 @@ export default function OutboxList({ items }: { items: OutboxItem[] }) {
                 <AppButton compact title="Try again" icon="refresh" onPress={() => OutboxService.retry(item.id)} style={styles.actionButton} />
                 <AppButton
                   compact
-                  title={item.inspectionId ? "Skip email" : "Discard"}
-                  icon={item.inspectionId ? "email-off-outline" : "trash-can-outline"}
+                  title="Discard"
+                  icon="trash-can-outline"
                   variant="dangerOutline"
                   onPress={() => discard(item)}
                   style={styles.actionButton}

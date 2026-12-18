@@ -1,7 +1,7 @@
 import React, { forwardRef } from 'react';
 import { StyleSheet, TextInput, TextInputProps, TouchableOpacity, View } from 'react-native';
 import Text from './AppText';
-import { COLORS, FONT, INPUT_HEIGHT, RADIUS } from '../models/theme';
+import { COLORS, FONT, INPUT_STYLE } from '../models/theme';
 
 interface Props extends TextInputProps {
   label: string;
@@ -16,7 +16,7 @@ const AuthField = forwardRef<TextInput, Props>(({ label, action, style, ...input
     <View style={styles.inputRow}>
       <TextInput
         ref={ref}
-        style={[styles.input, action && styles.inputWithAction, style]}
+        style={[INPUT_STYLE, action && styles.inputWithAction, style]}
         accessibilityLabel={label}
         {...inputProps}
       />
@@ -36,17 +36,6 @@ const styles = StyleSheet.create({
   group: { marginTop: 20 },
   label: { fontSize: FONT.body, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
   inputRow: { justifyContent: 'center' },
-  input: {
-    minHeight: INPUT_HEIGHT,
-    backgroundColor: COLORS.surface,
-    borderWidth: 2,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: FONT.input,
-    color: COLORS.text,
-  },
   inputWithAction: { paddingRight: 88 },
   action: {
     position: 'absolute',

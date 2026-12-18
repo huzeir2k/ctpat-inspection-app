@@ -11,7 +11,6 @@ import SignatureService, { StoredSignature } from '../services/SignatureService'
 
 interface SignatureCaptureProps {
   onSignatureSaved: (signature: StoredSignature) => void;
-  currentSignatureId?: string;
 }
 
 export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureProps) {
@@ -21,6 +20,11 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
   const [savedSignatures, setSavedSignatures] = useState<StoredSignature[]>([]);
   const [signatureInput, setSignatureInput] = useState('');
 
+  const chooseSignature = (signature: StoredSignature) => {
+    onSignatureSaved(signature);
+    setShowModal(false);
+  };
+
   const handleSaveTextSignature = async () => {
     if (!signatureInput.trim()) {
       Alert.alert('Error', 'Please enter your signature text');
@@ -28,19 +32,10 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
     }
 
     try {
-      // Create a simple text-based signature representation
-      // Use btoa for web, Buffer for native
-      let base64Data: string;
-      if (typeof Buffer !== 'undefined') {
-        base64Data = Buffer.from(signatureInput).toString('base64');
-      } else {
-        base64Data = btoa(signatureInput);
-      }
-      
-      const savedSignature = await SignatureService.saveSignature(base64Data, 'drawn');
-      onSignatureSaved(savedSignature);
+      const base64Data =
+        typeof Buffer !== 'undefined' ? Buffer.from(signatureInput).toString('base64') : btoa(signatureInput);
+      chooseSignature(await SignatureService.saveSignature(base64Data, 'drawn'));
       setSignatureInput('');
-      setShowModal(false);
       Alert.alert('Success', 'Signature saved successfully');
     } catch (error) {
       console.error('Error saving signature:', error);
@@ -50,23 +45,9 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
 
   const handleLoadSignatures = async () => {
     try {
-      const signatures = await SignatureService.getAllSignatures();
-      setSavedSignatures(signatures);
+      setSavedSignatures(await SignatureService.getAllSignatures());
     } catch (error) {
       console.error('Error loading signatures:', error);
-    }
-  };
-
-  const handleSelectSignature = async (signature: StoredSignature) => {
-    try {
-      const base64Data = await SignatureService.loadSignature(signature.id);
-      if (base64Data) {
-        const updatedSig: StoredSignature = { ...signature, base64Data };
-        onSignatureSaved(updatedSig);
-        setShowModal(false);
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to load signature');
     }
   };
 
@@ -84,6 +65,7 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
               handleLoadSignatures();
               Alert.alert('Success', 'Signature deleted');
             } catch (error) {
+              console.error('Error deleting signature:', error);
               Alert.alert('Error', 'Failed to delete signature');
             }
           },
@@ -104,12 +86,8 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
       });
 
       if (!result.canceled && result.assets[0].base64) {
-        const base64Data = result.assets[0].base64;
-        const savedSignature = await SignatureService.saveSignature(base64Data, 'uploaded');
-        onSignatureSaved(savedSignature);
-        setShowModal(false);
+        chooseSignature(await SignatureService.saveSignature(result.assets[0].base64, 'uploaded'));
         Alert.alert('Success', 'Signature uploaded successfully');
-        handleLoadSignatures();
       }
     } catch (error) {
       console.error('Error uploading signature:', error);
@@ -150,7 +128,6 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
             </View>
 
             <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
-              {/* Signature Input */}
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Type your signature</Text>
                 <Text style={styles.sectionDescription}>
@@ -169,14 +146,12 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
                 <AppButton title="Save Signature" icon="check" onPress={handleSaveTextSignature} />
               </View>
 
-              {/* Upload Signature */}
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Or upload a photo</Text>
                 <Text style={styles.sectionDescription}>A photo of your signature on paper.</Text>
                 <AppButton title="Upload Image" icon="camera" variant="secondary" onPress={handleUploadSignature} />
               </View>
 
-              {/* Saved Signatures */}
               {savedSignatures.length > 0 && (
                 <View style={styles.section}>
                   <Text style={styles.sectionTitle}>Saved signatures ({savedSignatures.length})</Text>
@@ -187,7 +162,7 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
                         <Text style={styles.signatureLabel}>{sig.name}</Text>
                       </View>
                       <View style={styles.signatureActions}>
-                        <AppButton compact title="Use" icon="check" onPress={() => handleSelectSignature(sig)} style={styles.cardButton} />
+                        <AppButton compact title="Use" icon="check" onPress={() => chooseSignature(sig)} style={styles.cardButton} />
                         <AppButton
                           compact
                           title="Delete"

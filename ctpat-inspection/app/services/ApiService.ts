@@ -44,10 +44,6 @@ class ApiService {
     this.token = token;
   }
 
-  isAuthenticated(): boolean {
-    return Boolean(this.token);
-  }
-
   /** Overrides the built-in server address (Settings > Advanced). */
   setBaseUrl(url: string): void {
     this.baseUrl = url.trim().replace(/\/+$/, '');

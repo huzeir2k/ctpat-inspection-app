@@ -13,8 +13,6 @@ import SettingsService from '../services/SettingsService';
 interface Message {
   kind: 'info' | 'success' | 'problem';
   text: string;
-  /** Where "Open" goes for a problem. */
-  open?: '/history' | '/settings';
 }
 
 // Long enough to read in a truck cab; problems stay until dismissed or opened.
@@ -35,13 +33,12 @@ const toMessage = (event: OutboxEvent, wantsUpdates: boolean): Message | null =>
         kind: 'info',
         text: `Back online. Sending ${event.count} waiting ${event.count === 1 ? 'inspection' : 'inspections'}…`,
       };
-    case 'sent': {
+    case 'sent':
       // Always shown: the report is emailed from the inspector's own mail app, so it waits for them.
-      return { kind: 'success', text: `${nameOf(event.item)} was uploaded. Open History to email it.`, open: '/history' };
-    }
+      return { kind: 'success', text: `${nameOf(event.item)} was uploaded. Open History to email it.` };
     case 'needs_attention':
       // Always shown: the inspector has to do something about it.
-      return { kind: 'problem', text: `${nameOf(event.item)} could not be sent. Open History to fix it.`, open: '/history' };
+      return { kind: 'problem', text: `${nameOf(event.item)} could not be sent. Open History to fix it.` };
   }
 };
 
@@ -54,7 +51,7 @@ const LOOK: Record<Message['kind'], { icon: IconName; color: string; background:
 /**
  * A banner at the bottom of the screen that says what the outbox did in the background:
  * the signal came back, an inspection was sent, or one needs attention.
- * "Sending updates" in Settings turns the first two off.
+ * "Sending updates" in Settings turns the first one off.
  */
 export default function StatusToast() {
   const insets = useSafeAreaInsets();
@@ -100,9 +97,8 @@ export default function StatusToast() {
           <TouchableOpacity
             style={styles.action}
             onPress={() => {
-              const target = message.open ?? '/history';
               dismiss();
-              router.push(target);
+              router.push('/history');
             }}
             accessibilityRole="button"
           >

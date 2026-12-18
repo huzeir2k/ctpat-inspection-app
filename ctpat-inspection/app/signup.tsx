@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { TextInput } from 'react-native';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import Text from './components/AppText';
 import AuthButton from './components/AuthButton';
@@ -8,7 +7,7 @@ import AuthDivider from './components/AuthDivider';
 import AuthField from './components/AuthField';
 import AuthScreen from './components/AuthScreen';
 import GoogleButton from './components/GoogleButton';
-import PasswordRules from './components/PasswordRules';
+import NewPasswordField from './components/NewPasswordField';
 import useAuthSubmit from './components/useAuthSubmit';
 import {
   NAME_MAX_LENGTH,
@@ -20,7 +19,7 @@ import {
   validateTruckNumber,
 } from './models/accountFields';
 import { GOOGLE_SIGN_IN_ENABLED } from './models/features';
-import { PASSWORD_MAX_LENGTH, checkPassword } from './models/passwordRules';
+import { checkPassword } from './models/passwordRules';
 import { COLORS, FONT } from './models/theme';
 import SupabaseAuthService from './services/SupabaseAuthService';
 
@@ -35,7 +34,6 @@ export default function SignUpScreen() {
   const [email, setEmail] = useState('');
   const [truckNumber, setTruckNumber] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const { notice, isSubmitting, submit, showError, clearNotice } = useAuthSubmit();
 
   const lastNameInput = useRef<TextInput>(null);
@@ -141,22 +139,14 @@ export default function SignUpScreen() {
         blurOnSubmit={false}
         editable={!isSubmitting}
       />
-      <AuthField
+      <NewPasswordField
         ref={passwordInput}
         label="Password"
         value={password}
         onChangeText={onChange(setPassword)}
-        secureTextEntry={!showPassword}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="new-password"
-        maxLength={PASSWORD_MAX_LENGTH + 1}
-        returnKeyType="go"
         onSubmitEditing={handleSignUp}
         editable={!isSubmitting}
-        action={{ label: showPassword ? 'Hide' : 'Show', onPress: () => setShowPassword((shown) => !shown) }}
       />
-      <PasswordRules password={password} />
 
       <AuthButton title="Create account" icon="account-plus" onPress={handleSignUp} isLoading={isSubmitting} />
       <Text style={styles.hint}>We will email you a code to confirm your address.</Text>

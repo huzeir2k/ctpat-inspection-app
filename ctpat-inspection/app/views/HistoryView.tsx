@@ -8,6 +8,7 @@ import Text from "../components/AppText";
 import ContentWidth from "../components/ContentWidth";
 import OutboxList from "../components/OutboxList";
 import ScreenScroll from "../components/ScreenScroll";
+import StatTiles from "../components/StatTiles";
 import useOutbox from "../components/useOutbox";
 import useScreenSize from "../components/useScreenSize";
 import { COLORS, CONTENT_MAX_WIDTH, FONT, RADIUS, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
@@ -16,13 +17,23 @@ import ApiService from "../services/ApiService";
 import EmailService from "../services/EmailService";
 import PdfService from "../services/PdfService";
 import SettingsService from "../services/SettingsService";
-import StorageService, { HistoryEntry } from "../services/StorageService";
+import StorageService, { HistoryEntry, NO_STATS } from "../services/StorageService";
+
+function DetailRow({ label, value, strong = false }: { label: string; value?: string; strong?: boolean }) {
+  return (
+    <View style={styles.detailRow}>
+      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.value, strong && styles.valueStrong]}>{value}</Text>
+    </View>
+  );
+}
 
 export default function HistoryView() {
   const { isExpanded } = useScreenSize();
+  const maxWidth = isExpanded ? WIDE_CONTENT_MAX_WIDTH : CONTENT_MAX_WIDTH;
   const [inspections, setInspections] = useState<HistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({ totalInspections: 0, thisMonth: 0, thisWeek: 0 });
+  const [stats, setStats] = useState(NO_STATS);
   // False when the server could not be reached; the list then comes from this device.
   const [isOnline, setIsOnline] = useState(true);
 
@@ -45,13 +56,7 @@ export default function HistoryView() {
     );
 
     const statsResponse = await ApiService.getStatistics();
-    if (statsResponse.success) {
-      setStats({
-        totalInspections: statsResponse.data.total,
-        thisMonth: statsResponse.data.thisMonth,
-        thisWeek: statsResponse.data.thisWeek,
-      });
-    }
+    if (statsResponse.success) setStats(statsResponse.data);
   };
 
   const loadFromDevice = async () => {
@@ -62,7 +67,6 @@ export default function HistoryView() {
   const loadInspections = useCallback(async () => {
     setLoading(true);
     try {
-      if (!ApiService.isAuthenticated()) throw new Error("Not signed in");
       await loadFromServer();
       setIsOnline(true);
     } catch (error) {
@@ -140,22 +144,13 @@ export default function HistoryView() {
     <View style={styles.container}>
       <AppHeader title="Inspection History" />
 
-      <ContentWidth maxWidth={isExpanded ? WIDE_CONTENT_MAX_WIDTH : CONTENT_MAX_WIDTH} style={styles.statsContainer}>
-        {[
-          { value: stats.totalInspections, label: "Total" },
-          { value: stats.thisMonth, label: "This Month" },
-          { value: stats.thisWeek, label: "This Week" },
-        ].map((stat) => (
-          <View key={stat.label} style={styles.statBox}>
-            <Text style={styles.statNumber}>{stat.value}</Text>
-            <Text chrome style={styles.statLabel}>{stat.label}</Text>
-          </View>
-        ))}
+      <ContentWidth maxWidth={maxWidth} style={styles.stats}>
+        <StatTiles stats={stats} compact />
       </ContentWidth>
 
       <ScreenScroll
         style={styles.listContainer}
-        maxContentWidth={isExpanded ? WIDE_CONTENT_MAX_WIDTH : CONTENT_MAX_WIDTH}
+        maxContentWidth={maxWidth}
         contentContainerStyle={styles.listContent}
       >
         {!isOnline && (
@@ -191,29 +186,12 @@ export default function HistoryView() {
 
                 <View style={styles.cardContent}>
                   {inspection.freightBillNumber ? (
-                    <View style={styles.detailRow}>
-                      <Text style={styles.label}>Freight Bill:</Text>
-                      <Text style={[styles.value, styles.valueStrong]}>{inspection.freightBillNumber}</Text>
-                    </View>
+                    <DetailRow label="Freight Bill:" value={inspection.freightBillNumber} strong />
                   ) : null}
-                  <View style={styles.detailRow}>
-                    <Text style={styles.label}>Date:</Text>
-                    <Text style={styles.value}>{inspection.date}</Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text style={styles.label}>Inspector:</Text>
-                    <Text style={styles.value}>{inspection.printName}</Text>
-                  </View>
-                  {inspection.companyName ? (
-                    <View style={styles.detailRow}>
-                      <Text style={styles.label}>Company:</Text>
-                      <Text style={styles.value}>{inspection.companyName}</Text>
-                    </View>
-                  ) : null}
-                  <View style={styles.detailRow}>
-                    <Text style={styles.label}>Submitted:</Text>
-                    <Text style={styles.value}>{new Date(inspection.completedAt).toLocaleString()}</Text>
-                  </View>
+                  <DetailRow label="Date:" value={inspection.date} />
+                  <DetailRow label="Inspector:" value={inspection.printName} />
+                  {inspection.companyName ? <DetailRow label="Company:" value={inspection.companyName} /> : null}
+                  <DetailRow label="Submitted:" value={new Date(inspection.completedAt).toLocaleString()} />
                 </View>
 
                 <View style={styles.cardActions}>
@@ -242,33 +220,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-  statsContainer: {
-    flexDirection: "row",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.lg,
-    gap: SPACING.md,
-  },
-  statBox: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.sm,
-    borderRadius: RADIUS,
-    alignItems: "center",
-  },
-  statNumber: {
-    fontSize: FONT.display - 4,
-    fontWeight: "800",
-    color: COLORS.primary,
-  },
-  statLabel: {
-    fontSize: FONT.small,
-    fontWeight: "600",
-    color: COLORS.textMuted,
-    textAlign: "center",
-  },
+  stats: { padding: SPACING.lg },
   listContainer: {
     flex: 1,
   },

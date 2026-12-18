@@ -17,6 +17,15 @@ export interface HistoryEntry {
   completedAt: string;
 }
 
+/** The same shape the server's /stats/summary sends. */
+export interface InspectionStats {
+  total: number;
+  thisMonth: number;
+  thisWeek: number;
+}
+
+export const NO_STATS: InspectionStats = { total: 0, thisMonth: 0, thisWeek: 0 };
+
 class StorageService {
   private readonly INSPECTION_HISTORY_KEY = 'ctpat_inspection_history';
   private readonly DRAFT_KEY_PREFIX = 'ctpat_draft_';
@@ -53,18 +62,13 @@ class StorageService {
     await AsyncStorage.removeItem(this.draftKey(formId));
   }
 
-  /**
-   * Add a finished inspection to the local history
-   */
   async addToHistory(entry: HistoryEntry): Promise<void> {
     const history = await this.getInspectionHistory();
     history.push(entry);
     await AsyncStorage.setItem(this.INSPECTION_HISTORY_KEY, JSON.stringify(history));
   }
 
-  /**
-   * Get finished inspections, newest first
-   */
+  /** Newest first. */
   async getInspectionHistory(): Promise<HistoryEntry[]> {
     try {
       const data = await AsyncStorage.getItem(this.INSPECTION_HISTORY_KEY);
@@ -84,20 +88,13 @@ class StorageService {
     );
   }
 
-  /**
-   * Get statistics about inspections
-   */
-  async getInspectionStats(): Promise<{
-    totalInspections: number;
-    thisMonth: number;
-    thisWeek: number;
-  }> {
+  async getInspectionStats(): Promise<InspectionStats> {
     const history = await this.getInspectionHistory();
     const now = new Date();
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
     return {
-      totalInspections: history.length,
+      total: history.length,
       thisMonth: history.filter((entry) => {
         const date = new Date(entry.completedAt);
         return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();

@@ -66,5 +66,18 @@ export const FONT = {
 export const BUTTON_HEIGHT = 60;
 /** Smaller buttons inside cards and lists. Still above the platform minimum. */
 export const COMPACT_BUTTON_HEIGHT = 52;
-export const INPUT_HEIGHT = 58;
+const INPUT_HEIGHT = 58;
 export const RADIUS = 12;
+
+/** Every text input looks the same. */
+export const INPUT_STYLE = {
+  minHeight: INPUT_HEIGHT,
+  backgroundColor: COLORS.surface,
+  borderWidth: 2,
+  borderColor: COLORS.border,
+  borderRadius: RADIUS,
+  paddingHorizontal: 16,
+  paddingVertical: 12,
+  fontSize: FONT.input,
+  color: COLORS.text,
+} as const;

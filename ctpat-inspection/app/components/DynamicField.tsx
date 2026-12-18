@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import Text from './AppText';
 import Icon from './Icon';
-import { COLORS, COMPACT_BUTTON_HEIGHT, FONT, INPUT_HEIGHT, RADIUS } from '../models/theme';
+import { COLORS, COMPACT_BUTTON_HEIGHT, FONT, INPUT_STYLE, RADIUS } from '../models/theme';
 import { describeSignature, toSignatureValue } from '../models/signatureValue';
 import { FieldValue, FormField, SignatureValue } from '../models/InspectionForm';
 import SignatureCapture from './SignatureCapture';
@@ -83,7 +83,7 @@ export default function DynamicField({ field, value, onChange }: DynamicFieldPro
         <View style={styles.group}>
           <Text style={styles.label}>{label}</Text>
           <TextInput
-            style={styles.input}
+            style={INPUT_STYLE}
             value={typeof value === 'string' ? value : ''}
             onChangeText={onChange}
             maxLength={field.maxLength}
@@ -100,17 +100,6 @@ export default function DynamicField({ field, value, onChange }: DynamicFieldPro
 const styles = StyleSheet.create({
   group: { marginBottom: 20 },
   label: { fontSize: FONT.body, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
-  input: {
-    minHeight: INPUT_HEIGHT,
-    backgroundColor: COLORS.surface,
-    borderWidth: 2,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: FONT.input,
-    color: COLORS.text,
-  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',

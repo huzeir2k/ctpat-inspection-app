@@ -1,14 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import AuthButton from './components/AuthButton';
-import AuthField from './components/AuthField';
 import AuthScreen from './components/AuthScreen';
+import CodeField from './components/CodeField';
+import ResendButton from './components/ResendButton';
 import useAuthSubmit from './components/useAuthSubmit';
-import useCooldown from './components/useCooldown';
 import { VERIFICATION_CODE_LENGTH, validateVerificationCode } from './models/accountFields';
 import SupabaseAuthService from './services/SupabaseAuthService';
-
-const RESEND_WAIT_SECONDS = 60;
 
 /**
  * Asks for the code Supabase emailed after sign-up. A correct code confirms the address and
@@ -19,12 +17,6 @@ export default function VerifyEmailScreen() {
   const { email } = useLocalSearchParams<{ email?: string }>();
   const [code, setCode] = useState('');
   const { notice, isSubmitting, submit, showError, showInfo, clearNotice } = useAuthSubmit();
-  const { secondsLeft, start: startCooldown } = useCooldown(RESEND_WAIT_SECONDS);
-
-  // The first code was sent a moment ago by the sign-up screen.
-  useEffect(() => {
-    startCooldown();
-  }, [startCooldown]);
 
   if (!email) {
     return (
@@ -47,10 +39,10 @@ export default function VerifyEmailScreen() {
     });
   };
 
-  const handleResend = () => {
+  const handleResend = (restartWait: () => void) => {
     submit(async () => {
       await SupabaseAuthService.resendSignupCode(email);
-      startCooldown();
+      restartWait();
       showInfo('If the address can be registered, a new code is on its way.');
     });
   };
@@ -61,30 +53,19 @@ export default function VerifyEmailScreen() {
       subtitle={`If ${email} can be registered, we sent a ${VERIFICATION_CODE_LENGTH}-digit code to it. Enter the code below.`}
       notice={notice}
     >
-      <AuthField
-        label="Code"
-        placeholder={'0'.repeat(VERIFICATION_CODE_LENGTH)}
+      <CodeField
         value={code}
         onChangeText={(value) => {
-          setCode(value.replace(/[^0-9]/g, ''));
+          setCode(value);
           if (notice) clearNotice();
         }}
-        keyboardType="number-pad"
-        autoComplete="one-time-code"
-        textContentType="oneTimeCode"
-        maxLength={VERIFICATION_CODE_LENGTH}
         returnKeyType="go"
         onSubmitEditing={handleVerify}
         editable={!isSubmitting}
       />
 
       <AuthButton title="Confirm email" onPress={handleVerify} isLoading={isSubmitting} />
-      <AuthButton
-        title={secondsLeft > 0 ? `Resend code (${secondsLeft}s)` : 'Resend code'}
-        variant="link"
-        onPress={handleResend}
-        disabled={secondsLeft > 0}
-      />
+      <ResendButton onPress={handleResend} />
       <AuthButton title="Use a different email" variant="link" onPress={() => router.replace('/signup')} />
       <AuthButton title="Already confirmed? Sign in" variant="link" onPress={() => router.replace('/login')} />
     </AuthScreen>

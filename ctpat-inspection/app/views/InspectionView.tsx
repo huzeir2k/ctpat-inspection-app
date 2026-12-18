@@ -22,8 +22,8 @@ import {
   reconcileDraft,
   toSubmission,
 } from "../models/InspectionForm";
-import { COLORS, FONT, INPUT_HEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
-import EmailService from "../services/EmailService";
+import { COLORS, FONT, INPUT_STYLE, MIN_TOUCH_TARGET, SPACING, WIDE_CONTENT_MAX_WIDTH } from "../models/theme";
+import EmailService, { ReportEmail } from "../services/EmailService";
 import OutboxService from "../services/OutboxService";
 import PdfService from "../services/PdfService";
 import SettingsService from "../services/SettingsService";
@@ -38,6 +38,37 @@ const newDraft = async (selected: FormDefinition) => {
     recipientEmail: settings.ctpatReceiverEmail,
     inspectorName: settings.inspectorName,
   });
+};
+
+/** Opens the user's own mail app with the PDF attached; they tap Send there. */
+const emailFromPhone = (report: ReportEmail) =>
+  EmailService.openReportEmail(report).catch((error) =>
+    Alert.alert("Could not open the mail app", error.message || "Please try again.")
+  );
+
+/** For an inspection the server has: opens the report email if there is a recipient, else offers to. */
+const showSubmitted = async (report: ReportEmail) => {
+  const reference = `${report.formLabel}\n${report.reference}`;
+  const viewPdf = {
+    text: "View PDF",
+    onPress: () =>
+      PdfService.openInspectionPdf(report.inspectionId).catch((error) => Alert.alert("Could not open PDF", error.message)),
+  };
+
+  if (report.recipientEmail) {
+    await emailFromPhone(report);
+    Alert.alert(
+      "Inspection Submitted",
+      `${reference}\n\nIf you did not send the email, you can send it again from Inspection History.`,
+      [viewPdf, { text: "OK" }]
+    );
+  } else {
+    Alert.alert("Inspection Submitted", reference, [
+      viewPdf,
+      { text: "Email", onPress: () => emailFromPhone(report) },
+      { text: "OK" },
+    ]);
+  }
 };
 
 export default function InspectionView() {
@@ -90,21 +121,6 @@ export default function InspectionView() {
     }
   };
 
-  /** Opens the user's own mail app with the PDF attached; they tap Send there. */
-  const emailFromPhone = async (inspectionId: string, summaryId: string, recipient: string, printName: string, formLabel: string) => {
-    try {
-      await EmailService.openReportEmail({ inspectionId, recipientEmail: recipient, formLabel, reference: summaryId, inspectorName: printName });
-    } catch (error: any) {
-      Alert.alert("Could not open the mail app", error.message || "Please try again.");
-    }
-  };
-
-  const viewPdfButton = (inspectionId: string) => ({
-    text: "View PDF",
-    onPress: () =>
-      PdfService.openInspectionPdf(inspectionId).catch((error) => Alert.alert("Could not open PDF", error.message)),
-  });
-
   const handleSubmit = async () => {
     if (!draft || !form) return;
 
@@ -156,21 +172,13 @@ export default function InspectionView() {
 
       const sent = waiting ? undefined : OutboxService.getSent(id);
       if (sent) {
-        if (recipient) {
-          // Straight into the mail app with the report attached.
-          await emailFromPhone(sent.inspectionId, sent.summaryId ?? "", recipient, printName, form.label);
-          Alert.alert(
-            "Inspection Submitted",
-            `${form.label}\n${sent.summaryId ?? ""}\n\nIf you did not send the email, you can send it again from Inspection History.`,
-            [viewPdfButton(sent.inspectionId), { text: "OK" }]
-          );
-        } else {
-          Alert.alert("Inspection Submitted", `${form.label}\n${sent.summaryId ?? ""}`, [
-            viewPdfButton(sent.inspectionId),
-            { text: "Email", onPress: () => emailFromPhone(sent.inspectionId, sent.summaryId ?? "", "", printName, form.label) },
-            { text: "OK" },
-          ]);
-        }
+        await showSubmitted({
+          inspectionId: sent.inspectionId,
+          recipientEmail: recipient,
+          formLabel: form.label,
+          reference: sent.summaryId ?? "",
+          inspectorName: printName,
+        });
       } else if (waiting?.inspectionId) {
         Alert.alert(
           "Inspection Submitted",
@@ -224,7 +232,7 @@ export default function InspectionView() {
         <Text style={styles.sectionTitle}>Email Report (optional)</Text>
         <Text style={styles.hint}>Who should receive the PDF? Leave empty to skip.</Text>
         <TextInput
-          style={styles.input}
+          style={INPUT_STYLE}
           value={draft.recipientEmail}
           onChangeText={(recipientEmail) => updateDraft((current) => ({ ...current, recipientEmail }))}
           placeholder="recipient@example.com"
@@ -364,17 +372,6 @@ const styles = StyleSheet.create({
   formTitle: { fontSize: FONT.small, fontWeight: "700", color: COLORS.textMuted, marginBottom: 14 },
   sectionTitle: { fontSize: FONT.heading, fontWeight: "800", color: COLORS.text, marginTop: 16, marginBottom: 12 },
   hint: { fontSize: FONT.small, color: COLORS.textMuted, marginTop: -6, marginBottom: 10 },
-  input: {
-    minHeight: INPUT_HEIGHT,
-    backgroundColor: COLORS.surface,
-    borderWidth: 2,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: FONT.input,
-    color: COLORS.text,
-  },
   actions: { marginTop: 28, gap: 14 },
   nextButton: { marginTop: 8 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 30, gap: 12 },

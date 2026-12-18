@@ -7,21 +7,18 @@ import { BUTTON_HEIGHT, COLORS, FONT, RADIUS, SPACING } from "../models/theme";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ScreenScroll from "../components/ScreenScroll";
+import StatTiles from "../components/StatTiles";
 import Text from "../components/AppText";
 import useOutbox from "../components/useOutbox";
 import ConnectionStatusBox from "../components/ConnectionStatusBox";
 import useConnectionStatus from "../components/useConnectionStatus";
 import ApiService from "../services/ApiService";
-import StorageService from "../services/StorageService";
+import StorageService, { NO_STATS } from "../services/StorageService";
 
 export default function HomeView() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [stats, setStats] = useState({
-    totalInspections: 0,
-    thisMonth: 0,
-    thisWeek: 0,
-  });
+  const [stats, setStats] = useState(NO_STATS);
   const outbox = useOutbox();
   const { status: connection } = useConnectionStatus();
 
@@ -39,34 +36,9 @@ export default function HomeView() {
   // The connection status is checked separately (useConnectionStatus): failing to load the
   // numbers says nothing about whether the device is online.
   const loadStats = async () => {
-    try {
-      // Try backend first
-      if (ApiService.isAuthenticated()) {
-        try {
-          const response = await ApiService.getStatistics();
-          if (response.success) {
-            setStats({
-              totalInspections: response.data.total,
-              thisMonth: response.data.thisMonth,
-              thisWeek: response.data.thisWeek,
-            });
-            console.log('✓ Loaded statistics from backend');
-            return;
-          }
-        } catch (error) {
-          console.warn('⚠️  Backend stats fetch failed, using local data');
-        }
-      }
-
-      // Fallback to local storage
-      const localStats = await StorageService.getInspectionStats();
-      setStats(localStats);
-      console.log('✓ Loaded statistics from local storage');
-    } catch (error) {
-      console.error('Error loading stats:', error);
-    }
+    const response = await ApiService.getStatistics();
+    setStats(response.success ? response.data : await StorageService.getInspectionStats());
   };
-
 
   const needsAttention = outbox.some((item) => item.status === "needs_attention");
   const plural = outbox.length === 1 ? "" : "s";
@@ -106,18 +78,7 @@ export default function HomeView() {
             )}
           </View>
 
-          <View style={styles.statsContainer}>
-            {[
-              { value: stats.totalInspections, label: "Total" },
-              { value: stats.thisMonth, label: "This Month" },
-              { value: stats.thisWeek, label: "This Week" },
-            ].map((stat) => (
-              <View key={stat.label} style={styles.statCard}>
-                <Text style={styles.statNumber}>{stat.value}</Text>
-                <Text chrome style={styles.statLabel}>{stat.label}</Text>
-              </View>
-            ))}
-          </View>
+          <StatTiles stats={stats} />
 
           <View style={styles.buttonContainer}>
             <AppButton title="Start Inspection" icon="clipboard-check-outline" onPress={() => router.push("./inspection")} style={styles.bigButton} />
@@ -175,23 +136,6 @@ const styles = StyleSheet.create({
   outboxBannerAttention: { backgroundColor: COLORS.dangerSoft, borderColor: COLORS.danger },
   outboxBannerText: { flex: 1, fontSize: FONT.body, fontWeight: "700", color: COLORS.warningText },
   outboxBannerTextAttention: { color: COLORS.danger },
-  statsContainer: {
-    flexDirection: "row",
-    gap: SPACING.md,
-  },
-  statCard: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: SPACING.lg,
-    paddingHorizontal: SPACING.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  statNumber: { fontSize: FONT.display, fontWeight: "800", color: COLORS.primary },
-  statLabel: { fontSize: FONT.small, fontWeight: "600", color: COLORS.textMuted, textAlign: "center", marginTop: 2 },
   buttonContainer: { gap: SPACING.md },
   bigButton: { minHeight: BUTTON_HEIGHT + 12 },
   authorLabel: { fontSize: FONT.small, color: COLORS.textMuted, textAlign: "center" },
