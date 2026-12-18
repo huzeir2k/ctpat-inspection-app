@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
+import { signatureTypeOf } from '../models/signatureType';
 
 export interface StoredSignature {
   id: string;
@@ -50,7 +51,7 @@ class SignatureService {
       const id = fileName.replace('.png', '');
       try {
         const base64Data = await FileSystem.readAsStringAsync(pathOf(id), BASE64);
-        signatures.push({ id, base64Data, type: 'drawn', name: `Signature - ${new Date().toLocaleString()}` });
+        signatures.push({ id, base64Data, type: signatureTypeOf(base64Data), name: `Signature - ${new Date().toLocaleString()}` });
       } catch (error) {
         console.error(`Could not read signature ${fileName}:`, error);
       }
