@@ -40,7 +40,7 @@ const OAuthState = mongoose.models.OAuthState || mongoose.model('OAuthState', oa
 /** The operations MailConnectionService needs, backed by MongoDB. */
 const mongoConnectionStore = {
   get: (userId) => MailConnection.findOne({ userId }).lean(),
-  save: (record) => MailConnection.findOneAndUpdate({ userId: record.userId }, { $set: record }, { upsert: true, new: true }).lean(),
+  save: (record) => MailConnection.findOneAndUpdate({ userId: record.userId }, { $set: record }, { upsert: true, returnDocument: 'after' }).lean(),
   update: (userId, changes) => MailConnection.updateOne({ userId }, { $set: changes }),
   remove: (userId) => MailConnection.deleteOne({ userId }),
 };
