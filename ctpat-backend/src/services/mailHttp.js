@@ -67,4 +67,4 @@ const decodeJwtPayload = (token) => {
 
 const formBody = (fields) => new URLSearchParams(fields).toString();
 
-module.exports = { providerError, networkError, createCaller, connectionRejected, decodeJwtPayload, formBody };
+module.exports = { providerError, createCaller, connectionRejected, decodeJwtPayload, formBody };

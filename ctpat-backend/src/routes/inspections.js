@@ -33,9 +33,9 @@ const toDetail = (doc) => ({
   values: doc.values,
 });
 
-const sendPdf = (res, pdf, inspection, disposition) => {
+const sendPdf = (res, pdf, fileName, disposition = 'inline') => {
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `${disposition}; filename="${pdfFileName(inspection)}"`);
+  res.setHeader('Content-Disposition', `${disposition}; filename="${fileName}"`);
   res.setHeader('Cache-Control', 'private, no-store');
   res.send(pdf);
 };
@@ -59,11 +59,7 @@ const createInspectionRouter = (service) => {
     '/preview',
     writeLimiter,
     asyncHandler(async (req, res) => {
-      const pdf = await service.preview(req.body);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', 'inline; filename="CTPAT_preview.pdf"');
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.send(pdf);
+      sendPdf(res, await service.preview(req.body), 'CTPAT_preview.pdf');
     })
   );
 
@@ -109,7 +105,7 @@ const createInspectionRouter = (service) => {
     '/:id/pdf',
     asyncHandler(async (req, res) => {
       const { inspection, pdf } = await service.getPdf(req.user.id, parseInspectionId(req.params.id));
-      sendPdf(res, pdf, inspection, req.query.download === 'true' ? 'attachment' : 'inline');
+      sendPdf(res, pdf, pdfFileName(inspection), req.query.download === 'true' ? 'attachment' : 'inline');
     })
   );
 

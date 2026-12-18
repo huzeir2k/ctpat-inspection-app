@@ -86,4 +86,4 @@ const createStorage = (env = process.env) => {
   return new LocalDiskStorage(path.resolve(__dirname, '../../.local-storage'));
 };
 
-module.exports = { createStorage, LocalDiskStorage };
+module.exports = { createStorage };

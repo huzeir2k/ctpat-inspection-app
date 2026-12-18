@@ -13,12 +13,12 @@
 
 const crypto = require('node:crypto');
 const { APIError } = require('../middleware/errorHandler');
+const { sameAddress } = require('../utils/sameAddress');
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('base64url');
 const randomToken = () => crypto.randomBytes(32).toString('base64url');
-const sameAddress = (a, b) => Boolean(a && b) && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 const withParams = (url, params) => {
   const target = new URL(url);
@@ -50,20 +50,27 @@ const createMailConnectionService = ({
   const transporters = new Map();
   const callbackUrl = (providerId) => `${publicBaseUrl.replace(/\/+$/, '')}/mail/${providerId}/callback`;
 
-  const providerOrFail = (providerId) => {
-    const provider = Object.hasOwn(providers, providerId) ? providers[providerId] : null;
-    if (!provider) throw new APIError('This email provider is not available', 404);
-    return provider;
-  };
+  /** The enabled provider, or null if it is unknown or switched off. */
+  const findProvider = (providerId) => (Object.hasOwn(providers, providerId) ? providers[providerId] : null);
 
-  const revokeQuietly = (provider, refreshToken) =>
-    provider.revoke(refreshToken).catch((error) => logger.error('Could not revoke mail permission:', error.message));
+  /** Withdraws a stored permission at its provider. Never throws: the caller is done with it either way. */
+  const revokeStored = async (connection, userId) => {
+    const provider = findProvider(connection.provider);
+    if (!provider) return;
+    let refreshToken;
+    try {
+      refreshToken = cipher.decrypt(connection.encryptedRefreshToken, userId);
+    } catch {
+      return; // Unreadable token: nothing to revoke.
+    }
+    await provider
+      .revoke(refreshToken)
+      .catch((error) => logger.error('Could not revoke mail permission:', error.message));
+  };
 
   const forget = (userId) => transporters.delete(userId);
 
   return {
-    providerIds: () => Object.keys(providers),
-
     /** What Settings shows. Never includes tokens. */
     async status(user) {
       const connection = await connections.get(user.id);
@@ -79,7 +86,8 @@ const createMailConnectionService = ({
 
     /** @returns {Promise<string>} the provider's sign-in address, for the app to open */
     async start(user, providerId, returnUrl) {
-      const provider = providerOrFail(providerId);
+      const provider = findProvider(providerId);
+      if (!provider) throw new APIError('This email provider is not available', 404);
       if (!user.email) throw new APIError('This account has no email address', 400);
       if (typeof returnUrl !== 'string' || !isAllowedReturnUrl(returnUrl)) {
         throw new APIError('Return address is not allowed', 400);
@@ -111,7 +119,7 @@ const createMailConnectionService = ({
      *   state is missing, used or expired: then nothing was changed and there is nowhere safe to go.
      */
     async finish(providerId, query) {
-      const provider = Object.hasOwn(providers, providerId) ? providers[providerId] : null;
+      const provider = findProvider(providerId);
       const state = typeof query.state === 'string' ? query.state : '';
       const pending = provider && state ? await states.take(sha256(state), now()) : null;
       if (!pending || pending.provider !== providerId) return { redirect: null, status: 'expired' };
@@ -156,13 +164,7 @@ const createMailConnectionService = ({
 
       // A different provider's old permission is no longer needed. The same provider's is left
       // alone: revoking it would revoke the grant the new token belongs to.
-      if (previous && previous.provider !== providerId && Object.hasOwn(providers, previous.provider)) {
-        try {
-          await revokeQuietly(providers[previous.provider], cipher.decrypt(previous.encryptedRefreshToken, pending.userId));
-        } catch {
-          // Unreadable old token: nothing to revoke.
-        }
-      }
+      if (previous && previous.provider !== providerId) await revokeStored(previous, pending.userId);
       return back('connected');
     },
 
@@ -171,13 +173,7 @@ const createMailConnectionService = ({
       if (!connection) return;
       await connections.remove(userId);
       forget(userId);
-      const provider = Object.hasOwn(providers, connection.provider) ? providers[connection.provider] : null;
-      if (!provider) return;
-      try {
-        await revokeQuietly(provider, cipher.decrypt(connection.encryptedRefreshToken, userId));
-      } catch {
-        // Unreadable token: nothing to revoke.
-      }
+      await revokeStored(connection, userId);
     },
 
     /**
@@ -187,7 +183,7 @@ const createMailConnectionService = ({
     async senderFor(userId) {
       const connection = await connections.get(userId);
       if (!connection || connection.status !== 'active') return null;
-      const provider = Object.hasOwn(providers, connection.provider) ? providers[connection.provider] : null;
+      const provider = findProvider(connection.provider);
       if (!provider) return null; // Provider switched off: fall back to the app account.
 
       const cached = transporters.get(userId);

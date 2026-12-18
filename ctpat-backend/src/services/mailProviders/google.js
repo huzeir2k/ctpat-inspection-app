@@ -91,4 +91,4 @@ const createGoogleProvider = ({ clientId, clientSecret, fetchImpl = fetch, timeo
   };
 };
 
-module.exports = { createGoogleProvider, GOOGLE_SEND_SCOPE: SEND_SCOPE };
+module.exports = { createGoogleProvider };

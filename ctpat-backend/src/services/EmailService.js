@@ -6,6 +6,7 @@
 
 const nodemailer = require('nodemailer');
 const { createCaller, providerError, formBody } = require('./mailHttp');
+const { sameAddress } = require('../utils/sameAddress');
 
 const escapeHtml = (value) =>
   String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -174,8 +175,6 @@ const pdfFileName = (inspection) => {
 };
 
 const APP_NAME = 'CTPAT Inspections';
-
-const sameAddress = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 /**
  * Who a report appears to come from. Mail is always sent by the app's own account: sending

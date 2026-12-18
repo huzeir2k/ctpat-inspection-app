@@ -73,4 +73,4 @@ const defineForm = (definition) => {
   return Object.freeze(definition);
 };
 
-module.exports = { defineForm, PAGE };
+module.exports = { defineForm };

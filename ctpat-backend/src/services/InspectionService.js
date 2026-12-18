@@ -218,9 +218,9 @@ const createInspectionService = ({
     },
 
     async stats(userId) {
-      const now = new Date();
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      const startOfWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const today = now();
+      const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+      const startOfWeek = new Date(today.getTime() - 7 * DAY_MS);
 
       const [total, thisMonth, thisWeek] = await Promise.all([
         Inspection.countDocuments({ createdBy: userId }),

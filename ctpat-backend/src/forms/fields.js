@@ -29,59 +29,19 @@ const FREIGHT_BILL_PATTERN = '^[A-Za-z0-9 ._/-]+$';
 const NAME_MAX_LENGTH = 40;
 const SEAL_MAX_LENGTH = 30;
 
-const text = (key, label, { section, maxLength = TEXT_MAX_LENGTH, pattern } = {}) => ({
-  key,
-  type: 'text',
-  label,
-  section,
-  required: true,
-  maxLength,
-  ...(pattern && { pattern }),
-});
+/** The part every field has. `extra` holds what only some types need. */
+const field = (type, key, label, section, extra) => ({ key, type, label, section, required: true, ...extra });
 
-const date = () => ({
-  key: 'date',
-  type: 'date',
-  label: 'Date',
-  section: SECTIONS.SIGNOFF,
-  required: true,
-});
-
-const time = () => ({
-  key: 'time',
-  type: 'time',
-  label: 'Time',
-  section: SECTIONS.SIGNOFF,
-  required: true,
-});
+const text = (key, label, { section, maxLength = TEXT_MAX_LENGTH, pattern } = {}) =>
+  field('text', key, label, section, { maxLength, ...(pattern && { pattern }) });
 
 /** A checkbox that must be ticked before the inspection can be submitted. */
-const passedCheck = (key, label) => ({
-  key,
-  type: 'boolean',
-  label,
-  section: SECTIONS.CHECKS,
-  required: true,
-  mustBeTrue: true,
-});
+const passedCheck = (key, label) => field('boolean', key, label, SECTIONS.CHECKS, { mustBeTrue: true });
 
-const choice = (key, label, options, { section, showWhen } = {}) => ({
-  key,
-  type: 'choice',
-  label,
-  section,
-  required: true,
-  options,
-  ...(showWhen && { showWhen }),
-});
+const choice = (key, label, options, { section, showWhen } = {}) =>
+  field('choice', key, label, section, { options, ...(showWhen && { showWhen }) });
 
-const signature = (key, label, section) => ({
-  key,
-  type: 'signature',
-  label,
-  section,
-  required: true,
-});
+const signature = (key, label, section) => field('signature', key, label, section);
 
 // ---------------------------------------------------------------------------
 // Reusable groups of fields. Forms compose these so the differences between
@@ -142,8 +102,8 @@ const vvttField = () =>
 
 /** The sign-off line that closes every form. */
 const signoffFields = () => [
-  date(),
-  time(),
+  field('date', 'date', 'Date', SECTIONS.SIGNOFF),
+  field('time', 'time', 'Time', SECTIONS.SIGNOFF),
   text('printName', 'Print Name', { section: SECTIONS.SIGNOFF, maxLength: NAME_MAX_LENGTH }),
   signature('inspectorSignature', 'Signature', SECTIONS.SIGNOFF),
 ];
