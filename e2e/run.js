@@ -26,7 +26,7 @@ const { listForms } = require(path.join(backend, 'src/forms'));
 const SCREENSHOTS = path.join(__dirname, 'screenshots');
 const APP = `http://localhost:${WEB_PORT}`;
 const FREIGHT_BILL = 'FB-0012345';
-const SAMPLE = { text: 'T-4821', date: '10/05/2026', time: '14:30', name: 'Maria Gonzalez' };
+const SAMPLE = { text: 'T-4821', date: '10/05/2026', time: '14:30', name: 'María Núñez' };
 
 /** The browser to use: $CHROME_PATH, else the one playwright installed. */
 const launch = () =>
@@ -474,7 +474,9 @@ const run = async () => {
 
       const printed = pdfText(await servers.storage.read(record.pdfStoragePath));
       assert.match(printed, new RegExp(`Freight Bill #:\\s*${FREIGHT_BILL}`), `${form.id}: freight bill printed on the PDF`);
-      console.log(`ok  ${form.id}: ${form.checklist.length} checklist items, PDF contains freight bill`);
+      // Once as the printed name and at least once as a signature, accents intact.
+      assert.ok(printed.split(SAMPLE.name).length > 2, `${form.id}: name and signature printed on the PDF`);
+      console.log(`ok  ${form.id}: ${form.checklist.length} checklist items, PDF contains freight bill, name and signature`);
     }
 
     // History screen reads from the real API.

@@ -7,6 +7,7 @@ import useScreenSize from './useScreenSize';
 import AppButton from './AppButton';
 import Icon from './Icon';
 import { COLORS, FONT, MIN_TOUCH_TARGET, RADIUS } from '../models/theme';
+import { encodeSignatureText, normalizeSignatureText, validateSignatureText } from '../models/signatureText';
 import SignatureService, { StoredSignature } from '../services/SignatureService';
 
 interface SignatureCaptureProps {
@@ -26,15 +27,15 @@ export default function SignatureCapture({ onSignatureSaved }: SignatureCaptureP
   };
 
   const handleSaveTextSignature = async () => {
-    if (!signatureInput.trim()) {
-      Alert.alert('Error', 'Please enter your signature text');
+    const text = normalizeSignatureText(signatureInput);
+    const problem = validateSignatureText(text);
+    if (problem) {
+      Alert.alert('Error', problem);
       return;
     }
 
     try {
-      const base64Data =
-        typeof Buffer !== 'undefined' ? Buffer.from(signatureInput).toString('base64') : btoa(signatureInput);
-      chooseSignature(await SignatureService.saveSignature(base64Data, 'drawn'));
+      chooseSignature(await SignatureService.saveSignature(encodeSignatureText(text), 'drawn'));
       setSignatureInput('');
       Alert.alert('Success', 'Signature saved successfully');
     } catch (error) {
