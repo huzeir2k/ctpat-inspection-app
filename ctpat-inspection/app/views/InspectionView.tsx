@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { Alert, Platform, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import AppButton from "../components/AppButton";
 import AppHeader from "../components/AppHeader";
 import Text from "../components/AppText";
@@ -55,7 +55,14 @@ const showSubmitted = async (report: ReportEmail) => {
       PdfService.openInspectionPdf(report.inspectionId).catch((error) => Alert.alert("Could not open PDF", error.message)),
   };
 
-  if (report.recipientEmail) {
+  if (report.recipientEmail && Platform.OS === "web") {
+    // Browsers block opening the mail program unless it follows a click, and the
+    // submission took a while: let the user click to open it.
+    Alert.alert("Inspection Submitted", reference, [
+      viewPdf,
+      { text: "Email Report", onPress: () => emailFromPhone(report) },
+    ]);
+  } else if (report.recipientEmail) {
     await emailFromPhone(report);
     Alert.alert(
       "Inspection Submitted",
