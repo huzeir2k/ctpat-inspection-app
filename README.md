@@ -17,7 +17,7 @@ Accounts are handled by Supabase Auth; see [its setup guide](e2e/SUPABASE_AUTH_S
 
 ## Run it locally
 
-You need Node.js 20 or newer.
+You need Node.js 22.24 or 24.
 
 ```bash
 cd ctpat-backend

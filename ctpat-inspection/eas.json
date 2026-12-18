@@ -6,7 +6,7 @@
       "distribution": "internal"
     },
     "preview": {
-      "node": "22.12.0",
+      "node": "22.24.0",
       "distribution": "internal",
       "android": { "buildType": "apk" },
       "env": {
@@ -16,7 +16,7 @@
       }
     },
     "production": {
-      "node": "22.12.0",
+      "node": "22.24.0",
       "distribution": "internal",
       "autoIncrement": true,
       "android": { "buildType": "apk" },

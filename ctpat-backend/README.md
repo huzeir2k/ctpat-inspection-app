@@ -5,7 +5,7 @@ the user who created them. Express, MongoDB, and Supabase for sign-in and PDF st
 
 ## Set up
 
-You need Node.js 20 or newer, a MongoDB database (Atlas has a free tier) and a Supabase project.
+You need Node.js 22.24 or 24, a MongoDB database (Atlas has a free tier) and a Supabase project.
 
 ```bash
 npm install
@@ -30,7 +30,8 @@ without Supabase Storage settings (PDFs go to `./.local-storage`).
 
 Connect the repository with `ctpat-backend` as the root directory, build command `npm install`,
 start command `npm start`, health check path `/health`. A [Dockerfile](Dockerfile) is there for
-other hosts. Set the variables from `.env.example`, with `NODE_ENV=production`. The server then
+other hosts. Set `NODE_VERSION` to a current 24 release; without it Render picks the newest version that
+`engines` in `package.json` allows, so keep an upper limit there. Set the variables from `.env.example`, with `NODE_ENV=production`. The server then
 refuses to start without `MONGODB_URI`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 `SUPABASE_STORAGE_BUCKET` and `CORS_ORIGIN`, which must list your website(s), not `*`.
 

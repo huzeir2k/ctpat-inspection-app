@@ -1,5 +1,5 @@
 # Use a glibc-based image (not Alpine/musl) - musl's DNS resolver has known SRV-record lookup issues that break mongodb+srv:// URIs
-FROM node:22-slim
+FROM node:24-slim
 
 # Set working directory
 WORKDIR /app
