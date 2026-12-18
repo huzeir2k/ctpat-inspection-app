@@ -47,5 +47,11 @@
     "eslint-config-expo": "~10.0.0",
     "typescript": "~5.9.3"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "postcss": "^8.5.35",
+    "xcode": {
+      "uuid": "^11.1.1"
+    }
+  }
 }

@@ -56,3 +56,18 @@ npm run lint
 
 The browser tests are in [../e2e](../e2e). They cannot test what only exists on a phone, such as
 attaching the PDF in the mail app or signatures saved as files, so try those on a preview build.
+
+## Security updates
+
+Do not run `npm audit fix` here, with or without `--force`. It installs a second React Native and
+the Android build fails. Update single packages with `npm update <name>` instead, then run the
+checks above, `npx expo-doctor` and the browser tests.
+
+`npm audit` still lists `brace-expansion`, `decode-uri-component`, `glob`, `image-size`,
+`minimatch`, `semver`, `tar` and the Expo and React Native packages that use them. Their fixed versions
+do not fit Expo SDK 54. They are build tools that only handle this project's own files, except
+`decode-uri-component`, which is in the app but not used by expo-router to read links. Upgrading
+Expo is the way to clear them.
+
+The `overrides` in `package.json` are there for the same reason: they replace vulnerable versions
+of `postcss` and `uuid`. Check whether they are still needed after an Expo upgrade.
