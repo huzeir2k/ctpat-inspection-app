@@ -59,7 +59,6 @@ lerna-debug.log*
 *.log
 
 # OS Files
-.DS_Store
 .DS_Store?
 ._*
 .Spotlight-V100
@@ -91,8 +90,6 @@ npm-check-updates.log
 
 # Certificates/Keys (be extra cautious)
 *.pem
-*.key
-*.p12
 *.pfx
 *.crt
 *.cer
