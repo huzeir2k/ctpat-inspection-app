@@ -127,20 +127,6 @@ Things to know:
   (replace `<project-ref>`, and use `type=magiclink` / `type=invite` in the other templates):
   `https://<project-ref>.supabase.co/auth/v1/verify?token={{ .TokenHash }}&type=recovery&redirect_to=ctpatinspection://auth-callback`
 
-## 3c. "Password changed" emails
-
-Whenever a user saves a new password (from a recovery link, an invitation, or the app's
-"Forgot password?" code), the app asks the backend to email:
-
-- **the user**: a security notice ("If you did not do this, reset your password").
-- **the administrator**: "The user ... changed their password", sent to the address in the
-  backend's `ADMIN_NOTIFY_EMAIL` environment variable. Set it on Render (Environment tab).
-  Leave it empty to notify only the user.
-
-These emails go through the backend's own mail settings (`EMAIL_PROVIDER`, `SMTP_*`), not
-through Supabase. The notice is best effort: if the mail fails, the password is still
-changed.
-
 ## 3b. Google sign-in (switched off until you set it up)
 
 **Off by default.** The app hides "Continue with Google" and everything about it until a build
@@ -178,6 +164,20 @@ Google step itself.
 A Google user needs no email code (Google has verified the address) and no password. Their
 account is created the first time they use the button. Because of that, **anyone with a
 Google account can register**; see section 5.
+
+## 3c. "Password changed" emails
+
+Whenever a user saves a new password (from a recovery link, an invitation, or the app's
+"Forgot password?" code), the app asks the backend to email:
+
+- **the user**: a security notice ("If you did not do this, reset your password").
+- **the administrator**: "The user ... changed their password", sent to the address in the
+  backend's `ADMIN_NOTIFY_EMAIL` environment variable. Set it on Render (Environment tab).
+  Leave it empty to notify only the user.
+
+These emails go through the backend's own mail settings (`EMAIL_PROVIDER`, `SMTP_*`), not
+through Supabase. The notice is best effort: if the mail fails, the password is still
+changed.
 
 ## 4. Custom SMTP (required for real users)
 

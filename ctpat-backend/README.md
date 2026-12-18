@@ -1,92 +1,76 @@
-# CTPAT Inspection Backend API
+# CTPAT Inspection: the API
 
-Express.js backend server for the CTPAT Inspection and Signoff mobile app.
+Checks submitted inspections, fills in the official PDF form, stores both, and returns them only to
+the user who created them. Express, MongoDB, and Supabase for sign-in and PDF storage.
 
-## Features
+## Set up
 
-- **REST API** for inspection CRUD operations
-- **MongoDB** for data persistence
-- **Supabase Storage** for PDF file management
-- **Input validation** with Joi schema validation
-- **Error handling** with custom error middleware
-- **CORS** configured for React Native mobile app
-
-## Tech Stack
-
-- **Runtime:** Node.js 18+
-- **Framework:** Express.js 4.18
-- **Database:** MongoDB (Atlas free tier)
-- **File Storage:** Supabase Storage
-- **Validation:** Joi
-- **Security:** Helmet, CORS
-
-## Prerequisites
-
-1. **Node.js 18+** - [Download](https://nodejs.org/)
-2. **MongoDB Atlas Account** - [Create Free Cluster](https://www.mongodb.com/cloud/atlas)
-3. **Supabase Project** - [Create Free Project](https://supabase.com/)
-4. **Git** - For cloning/version control
-
-## Setup Instructions
-
-### 1. Clone and Install Dependencies
+You need Node.js 20 or newer, a MongoDB database (Atlas has a free tier) and a Supabase project.
 
 ```bash
-# Navigate to backend folder
-cd ctpat-backend
-
-# Install dependencies
 npm install
+cp .env.example .env      # .env.example explains every setting
+npm run dev               # http://localhost:3000, restarts on changes
 ```
 
-### 2. Configure Environment Variables
+**MongoDB**: create a database user, allow your IP address, and set `MONGODB_URI`.
+
+**Supabase**:
+1. Storage > New bucket, named `ctpat-pdfs`. Keep it **private**. The PDFs hold names and
+   signatures; in a public bucket, anyone with a link could open them without signing in.
+2. From Settings > API copy the project URL (`SUPABASE_URL`) and the **service role** key
+   (`SUPABASE_SERVICE_ROLE_KEY`). That key has full access to the project: only ever put it in
+   `.env` or the host's settings, never in the app, git or chat.
+3. Set up sign-in with [this guide](../e2e/SUPABASE_AUTH_SETUP.md).
+
+In development the server also runs without MongoDB (saving and listing inspections then fail) and
+without Supabase Storage settings (PDFs go to `./.local-storage`).
+
+## Deploy (Render)
+
+Connect the repository with `ctpat-backend` as the root directory, build command `npm install`,
+start command `npm start`, health check path `/health`. A [Dockerfile](Dockerfile) is there for
+other hosts. Set the variables from `.env.example`, with `NODE_ENV=production`. The server then
+refuses to start without `MONGODB_URI`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+`SUPABASE_STORAGE_BUCKET` and `CORS_ORIGIN`, which must list your website(s), not `*`.
+
+## Endpoints
+
+Everything under `/api` except `/api/status` needs `Authorization: Bearer <Supabase access token>`.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /health`, `GET /api/status` | Whether the server is up |
+| `POST /api/inspections` | Checks and saves an inspection. An `Idempotency-Key` header makes retries safe |
+| `POST /api/inspections/preview` | Returns the PDF of an unfinished inspection, saves nothing |
+| `GET /api/inspections?page=&limit=&formId=` | The user's inspections, newest first |
+| `GET /api/inspections/stats/summary` | `{ total, thisMonth, thisWeek }` |
+| `GET /api/inspections/:id` | One inspection, without signature images |
+| `GET /api/inspections/:id/pdf` | Its PDF (`?download=true` to save it) |
+| `POST /api/inspections/:id/send-email` | Emails the PDF to `recipientEmail` (not used by the app) |
+| `DELETE /api/inspections/:id` | Deletes the inspection and its PDF |
+| `POST /api/account/password-changed` | Emails the user and `ADMIN_NOTIFY_EMAIL` |
+| `/api/mail/*`, `GET /mail/:provider/callback` | Connecting a user's own mailbox (off by default, not used by the app) |
+
+Answers are `{ "success": true, "data": ... }` (PDFs are sent as files) or
+`{ "success": false, "error": { "message": "...", "statusCode": 400 } }`.
+
+## Forms
+
+Each form is one file in `src/forms/definitions`, which drives the checks, the PDF and the app. The
+blank PDFs are in `assets/forms`. After a change:
 
 ```bash
-# Copy example env file
-cp .env.example .env
-
-# Edit .env with your credentials
-nano .env  # or use your favorite editor
+npm run forms:preview     # writes sample PDFs to preview-output/
+npm run forms:export      # updates the copy the app uses
+npm test
 ```
 
-**Required `.env` variables:**
+## Email (Gmail API)
 
-```env
-# Server
-PORT=3000
-NODE_ENV=development
-
-# MongoDB Atlas
-MONGODB_URI=mongodb+srv://YOUR_USERNAME:YOUR_PASSWORD@your-cluster.mongodb.net/ctpat-inspections?retryWrites=true&w=majority
-
-# Supabase
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_STORAGE_BUCKET=ctpat-pdfs
-
-# CORS
-CORS_ORIGIN=*
-```
-
-### 3. Set Up MongoDB Atlas
-
-1. Go to [MongoDB Atlas](https://www.mongodb.com/cloud/atlas)
-2. Create a free M0 cluster
-3. Create a database user with username/password
-4. Whitelist your IP (or use 0.0.0.0 for development)
-5. Copy connection string from MongoDB Atlas (format: `mongodb+srv://YOUR_USERNAME:YOUR_PASSWORD@your-cluster.mongodb.net/database?retryWrites=true&w=majority`)
-6. Paste in `.env` as `MONGODB_URI`
-
-### 4. Set Up Supabase
-
-1. Go to [Supabase](https://supabase.com/)
-2. Create a new project (free tier)
-3. Go to **Storage** → Create a new bucket named `ctpat-pdfs`
-4. Set bucket to **Public** for file sharing
-5. Copy project URL and anon key from **Settings** → **API**
-6. Paste in `.env` as `SUPABASE_URL` and `SUPABASE_ANON_KEY`
-
-### 5. Set Up Email (Gmail API)
+The app emails reports from the inspector's own mail app, so today the server only sends the
+"your password was changed" notices. Sending reports (`POST /api/inspections/:id/send-email`)
+still works, but the app does not use it.
 
 Render's free plan blocks outbound SMTP ports (25, 465, 587), so `smtp`, `gmail` and
 `sendgrid` hang and never send there. `EMAIL_PROVIDER=gmail-api` sends through Gmail over
@@ -120,11 +104,11 @@ Security:
 - If the token may have leaked, or the Gmail password changed: remove the app under Google
   Account > Security > Third-party access, run `npm run gmail:auth` again and update Render.
 
-### 6. Send Reports From the User's Own Email (optional)
+## Send reports from the user's own email (optional)
 
-Users can connect their Gmail or Outlook once in **Settings → Send Reports From**. Their reports
-then come from their own address and appear in their Sent folder. Users who don't connect, or
-whose provider can't be connected (Yahoo, iCloud, company mail servers), keep sending from the
+The app no longer has a screen for this, so leave it off unless you bring one back. With it on,
+users connect their Gmail or Outlook once through `/api/mail`. Their reports then come from their
+own address and appear in their Sent folder. Users who don't connect, or whose provider can't be connected (Yahoo, iCloud, company mail servers), keep sending from the
 app's account with their name shown and replies going to them. It is off until switched on, and
 each provider can be switched on separately.
 
@@ -141,7 +125,7 @@ How it stays safe:
 **Shared settings** (Render → Environment):
 - `MAIL_TOKEN_KEY`: run `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
   and paste the output. Changing it later disconnects everyone.
-- `PUBLIC_BASE_URL`: this service's address, e.g. `https://ctpat-inspection-app.onrender.com`.
+- `PUBLIC_BASE_URL`: this service's address, e.g. `https://your-service.onrender.com`.
 
 **Google** (same Cloud project as the app's Gmail account):
 1. Google Auth Platform → Clients → Create client → **Web application**. Authorized redirect URI:
@@ -169,261 +153,9 @@ users are told so and keep sending from the app's account.
 
 The deploy log shows `📬 Users can connect: google, microsoft`, or a warning naming a missing setting.
 
-### 7. Start Development Server
+## If something does not work
 
-```bash
-# Using nodemon (watches for changes)
-npm run dev
-
-# Or production start
-npm start
-```
-
-Server will run at `http://localhost:3000`
-
-## API Endpoints
-
-### Base URL
-```
-http://localhost:3000/api
-```
-
-### Health Check
-```
-GET /health
-```
-
-### Inspections
-
-#### Create Inspection
-```
-POST /inspections
-Content-Type: application/json
-
-{
-  "truckNumber": "TRUCK123",
-  "trailerNumber": "TRAILER456",
-  "sealNumber": "SEAL789",
-  "inspectionPoints": [
-    {"id": 1, "title": "Item 1", "description": "Desc", "checked": true},
-    ...
-  ],
-  "verifiedByName": "John Doe",
-  "date": "11/22/2025",
-  "time": "10:30 AM",
-  "printName": "Jane Smith",
-  "pdfData": "base64-encoded-pdf",
-  "pdfFileName": "CTPAT_10:30_22/11/2025.pdf",
-  "recipientEmail": "email@example.com"
-}
-```
-
-**Response (201):**
-```json
-{
-  "success": true,
-  "data": {
-    "inspectionId": "uuid-string",
-    "truckNumber": "TRUCK123",
-    "trailerNumber": "TRAILER456",
-    "completedAt": "2025-11-22T10:30:00.000Z",
-    "pdfUrl": "https://supabase-url/...",
-    "completionPercentage": 85
-  }
-}
-```
-
-#### List Inspections
-```
-GET /inspections?page=1&limit=10&status=submitted&sortBy=createdAt&sortOrder=desc
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "inspections": [...],
-    "pagination": {
-      "total": 50,
-      "page": 1,
-      "limit": 10,
-      "pages": 5
-    }
-  }
-}
-```
-
-#### Get Inspection
-```
-GET /inspections/:inspectionId
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": { ...inspection object... }
-}
-```
-
-#### Update Inspection
-```
-PUT /inspections/:inspectionId
-Content-Type: application/json
-
-{ ...same as create... }
-```
-
-#### Delete Inspection
-```
-DELETE /inspections/:inspectionId
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "message": "Inspection inspectionId deleted successfully"
-}
-```
-
-#### Get Statistics
-```
-GET /inspections/stats/summary
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "total": 42,
-    "thisMonth": 12,
-    "thisWeek": 3
-  }
-}
-```
-
-## Error Handling
-
-All errors follow this format:
-
-```json
-{
-  "success": false,
-  "error": {
-    "message": "Error description",
-    "statusCode": 400
-  }
-}
-```
-
-**Common Status Codes:**
-- `400` - Validation error
-- `404` - Inspection not found
-- `500` - Server error
-
-## Development
-
-### File Structure
-
-```
-ctpat-backend/
-├── src/
-│   ├── config/
-│   │   ├── database.js      # MongoDB connection
-│   │   └── supabase.js      # Supabase client
-│   ├── middleware/
-│   │   ├── cors.js          # CORS configuration
-│   │   └── errorHandler.js  # Error handling
-│   ├── models/
-│   │   └── Inspection.js    # MongoDB schema
-│   ├── routes/
-│   │   └── inspections.js   # API endpoints
-│   ├── utils/
-│   │   └── validators.js    # Joi schemas
-│   └── index.js             # Server entry point
-├── .env.example             # Environment template
-├── package.json
-└── README.md
-```
-
-### Running Tests
-
-```bash
-npm test
-```
-
-Currently no tests configured. To add:
-1. Install Jest: `npm install --save-dev jest`
-2. Create test files in `tests/` directory
-3. Update package.json scripts
-
-## Deployment
-
-### Option 1: Render (Recommended)
-
-1. Push code to GitHub
-2. Connect GitHub repo to Render
-3. Set environment variables in Render dashboard
-4. Deploy automatically on push
-
-### Option 2: Railway
-
-1. Install Railway CLI: `npm install -g @railway/cli`
-2. Login: `railway login`
-3. Create project: `railway init`
-4. Set environment variables: `railway variable add`
-5. Deploy: `railway up`
-
-### Option 3: Local Testing with Ngrok
-
-```bash
-# Install ngrok
-npm install -g ngrok
-
-# In one terminal, start server
-npm run dev
-
-# In another terminal, expose to internet
-ngrok http 3000
-
-# Use the ngrok URL in your React Native app
-```
-
-## Environment Variables for Production
-
-```env
-NODE_ENV=production
-PORT=3000
-MONGODB_URI=...
-SUPABASE_URL=...
-SUPABASE_ANON_KEY=...
-SUPABASE_STORAGE_BUCKET=ctpat-pdfs
-CORS_ORIGIN=https://your-app-domain.com
-```
-
-## Troubleshooting
-
-### MongoDB Connection Error
-- Verify IP whitelist in MongoDB Atlas
-- Check connection string in `.env`
-- Ensure database user exists and password is correct
-
-### Supabase Upload Error
-- Verify bucket exists and is public
-- Check Supabase credentials in `.env`
-- Verify base64 PDF data is valid
-
-### CORS Errors
-- Check `CORS_ORIGIN` environment variable
-- Ensure Origin header matches allowed domains
-
-## License
-
-MIT
-
-## Contact
-
-Created by Huzeir Kurpejovic for CTPAT Inspection App
+- **MongoDB connection error**: check the allowed IP addresses in Atlas, and the user and password in `MONGODB_URI`.
+- **PDF cannot be stored**: check the bucket name and that the key is the service role key, not the anon key.
+- **Website blocked by CORS**: the server log names the refused address; add it to `CORS_ORIGIN`.
+- **Every request answers 401**: `SUPABASE_URL` must be the same project the app signs in with.

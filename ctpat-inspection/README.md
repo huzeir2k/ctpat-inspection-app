@@ -1,50 +1,58 @@
-# Welcome to your Expo app 👋
+# CTPAT Inspection: the app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Expo SDK 54, React Native and TypeScript, with file-based routes (expo-router).
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Run
 
 ```bash
-npm run reset-project
+npm install
+npm start          # then press a (Android), i (iOS) or w (web)
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Create `.env.local` first. It is git-ignored; keep it that way.
 
-## Learn more
+```
+EXPO_PUBLIC_API_URL=http://localhost:3000
+EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
+# EXPO_PUBLIC_GOOGLE_SIGN_IN=true    # only once Google sign-in is set up in Supabase
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Everything starting with `EXPO_PUBLIC_` is built into the app and can be read by anyone who has
+it, so never put the Supabase service role key here. On a real phone, `localhost` is the phone
+itself: use your computer's network address, or change it in Settings > Advanced.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Build
 
-## Join the community
+The profiles are in [eas.json](eas.json), including the server addresses that go into the build.
 
-Join our community of developers creating universal apps.
+```bash
+npx eas-cli build --profile preview --platform android      # an APK to test with
+npx eas-cli build --profile production --platform android
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Where things are
+
+| Folder | What is in it |
+| --- | --- |
+| `app/*.tsx` | Screens. `_layout.tsx` decides which exist, depending on who is signed in |
+| `app/views` | The larger screens: home, inspection, history, settings |
+| `app/components` | Shared interface parts |
+| `app/services` | API, sign-in, storage, PDFs, email, and the outbox for sending without signal |
+| `app/models` | Rules and data without any interface. `theme.ts` holds all sizes and colours |
+
+`app/models/forms.generated.json` is generated from the form definitions in the backend. Do not
+edit it: change the backend and run `npm run forms:export` there.
+
+Reports are emailed from the inspector's own mail app with the PDF attached. On the web the PDF is
+downloaded and the inspector attaches it.
+
+## Check
+
+```bash
+npx tsc --noEmit
+npm run lint
+```
+
+The browser tests are in [../e2e](../e2e). They cannot test what only exists on a phone, such as
+attaching the PDF in the mail app or signatures saved as files, so try those on a preview build.
